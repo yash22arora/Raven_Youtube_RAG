@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Secrets / local
+.env
+.DS_Store
+
+# Local data dumps (raw transcripts pulled for experiments)
+data/raw/
+
+# Stray folder from the planning session
+.notion_imgs/
+
+# Frontend (Phase 2+)
+node_modules/
+.next/

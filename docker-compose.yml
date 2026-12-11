@@ -1,0 +1,22 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: raven-db
+    environment:
+      POSTGRES_USER: raven
+      POSTGRES_PASSWORD: raven
+      POSTGRES_DB: raven
+    ports:
+      # 5433 on the host so it never clashes with a Postgres you already run on 5432
+      - "5433:5432"
+    volumes:
+      - raven_pgdata:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U raven -d raven"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  raven_pgdata:

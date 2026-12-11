@@ -1,0 +1,158 @@
+"""ORM models. The Alembic migrations are the source of truth for the schema;
+keep these in sync with them.
+
+Tables
+------
+channels           the creators you follow
+videos             one row per upload, discovered from the channel's uploads playlist
+transcripts        the RAW caption segments exactly as fetched (JSONB). Kept so you can
+                   re-chunk with a new strategy without hitting YouTube again.
+transcript_chunks  chunks produced by a named chunker. Several chunkers can coexist
+                   (column `chunker`), which is how the Phase 1 comparison works.
+chunk_claims       Phase 4: claim-level stance extraction (bullish/bearish/...)
+query_logs         every question, what was retrieved and what was answered (debugging + evals)
+"""
+
+from datetime import datetime
+
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Computed,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+from raven.config import EMBEDDING_DIM
+
+TRANSCRIPT_STATUSES = ("pending", "fetched", "unavailable", "failed")
+STANCES = ("bullish", "bearish", "neutral", "conditional", "uncertain")
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Channel(Base):
+    __tablename__ = "channels"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    youtube_channel_id: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(Text)
+    uploads_playlist_id: Mapped[str | None] = mapped_column(String(64))
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    videos: Mapped[list["Video"]] = relationship(back_populates="channel")
+
+
+class Video(Base):
+    __tablename__ = "videos"
+    __table_args__ = (
+        CheckConstraint(
+            "transcript_status IN ('pending', 'fetched', 'unavailable', 'failed')",
+            name="ck_videos_transcript_status",
+        ),
+        Index("ix_videos_channel_published", "channel_id", "published_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    youtube_video_id: Mapped[str] = mapped_column(String(32), unique=True)
+    channel_id: Mapped[int] = mapped_column(ForeignKey("channels.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    duration_seconds: Mapped[int | None] = mapped_column(Integer)
+    transcript_status: Mapped[str] = mapped_column(String(16), server_default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    channel: Mapped[Channel] = relationship(back_populates="videos")
+
+
+class Transcript(Base):
+    __tablename__ = "transcripts"
+    __table_args__ = (UniqueConstraint("video_id", "language", name="uq_transcripts_video_lang"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    video_id: Mapped[int] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"))
+    language: Mapped[str] = mapped_column(String(16))  # e.g. "en", "hi", "en-IN"
+    is_generated: Mapped[bool] = mapped_column(Boolean)  # YouTube auto-captions vs uploaded
+    source: Mapped[str] = mapped_column(String(32), server_default="youtube_captions")
+    # [{"text": "...", "start": 12.3, "duration": 2.1}, ...] exactly as fetched
+    segments: Mapped[list[dict]] = mapped_column(JSONB)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TranscriptChunk(Base):
+    __tablename__ = "transcript_chunks"
+    __table_args__ = (
+        UniqueConstraint("video_id", "chunker", "chunk_index", name="uq_chunks_video_chunker_idx"),
+        CheckConstraint("end_seconds >= start_seconds", name="ck_chunks_time_order"),
+        CheckConstraint("start_seconds >= 0", name="ck_chunks_start_nonneg"),
+        Index("ix_chunks_text_search", "text_search", postgresql_using="gin"),
+        Index(
+            "ix_chunks_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    video_id: Mapped[int] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"))
+    chunker: Mapped[str] = mapped_column(String(64))  # strategy + version, e.g. "time_window_v1"
+    chunk_index: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text)
+    start_seconds: Mapped[float] = mapped_column(Float)
+    end_seconds: Mapped[float] = mapped_column(Float)
+    token_count: Mapped[int | None] = mapped_column(Integer)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
+    # 'simple' config = lowercase + split, no English stemming. Chosen because the corpus is
+    # English + Hinglish: English stemming would mangle romanised Hindi words.
+    text_search: Mapped[str] = mapped_column(
+        TSVECTOR, Computed("to_tsvector('simple', text)", persisted=True)
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ChunkClaim(Base):
+    __tablename__ = "chunk_claims"
+    __table_args__ = (
+        CheckConstraint(
+            "stance IN ('bullish', 'bearish', 'neutral', 'conditional', 'uncertain')",
+            name="ck_claims_stance",
+        ),
+        Index("ix_claims_entity_stance", "entity", "stance"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chunk_id: Mapped[int] = mapped_column(ForeignKey("transcript_chunks.id", ondelete="CASCADE"))
+    entity: Mapped[str] = mapped_column(Text)
+    ticker: Mapped[str | None] = mapped_column(String(16))
+    stance: Mapped[str] = mapped_column(String(16))
+    topic: Mapped[str | None] = mapped_column(Text)
+    claim: Mapped[str] = mapped_column(Text)
+    evidence_type: Mapped[str | None] = mapped_column(String(32))  # opinion / fact / prediction
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class QueryLog(Base):
+    __tablename__ = "query_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    question: Mapped[str] = mapped_column(Text)
+    parsed_query: Mapped[dict | None] = mapped_column(JSONB)
+    retrieved: Mapped[list | None] = mapped_column(JSONB)  # chunk ids + scores per stage
+    answer: Mapped[str | None] = mapped_column(Text)
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

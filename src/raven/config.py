@@ -1,0 +1,25 @@
+"""Settings, read from environment variables or a local .env file."""
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Fixed by the embedding model and baked into the first migration (vector(1536)).
+# Changing the model to one with another size means a new migration + re-embedding.
+EMBEDDING_DIM = 1536
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    database_url: str = "postgresql+psycopg://raven:raven@localhost:5433/raven"
+    test_database_url: str = "postgresql+psycopg://raven:raven@localhost:5433/raven_test"
+
+    youtube_api_key: str = ""
+    openai_api_key: str = ""
+    embedding_model: str = "text-embedding-3-small"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

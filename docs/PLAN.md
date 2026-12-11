@@ -1,0 +1,62 @@
+# Raven: execution plan
+
+Source brief: Notion page "Youtube RAG - MVP (Raven)".
+
+## Goal
+
+Corpus-only, grounded Q&A over a hand-picked set of finance YouTube channels (English + Hinglish).
+Answers must:
+
+1. use only retrieved transcript evidence,
+2. prefer each creator's **latest relevant** discussion,
+3. show bullish / bearish / conditional arguments separately when creators disagree,
+4. cite every substantive claim with a clickable `video + timestamp` link,
+5. say so plainly when the corpus does not answer the question.
+
+## Phases
+
+| # | Phase | Done when |
+|---|-------|-----------|
+| 0 | **Scaffold**: uv, Postgres + pgvector, schema, migrations, test harness | `make test` green |
+| 1 | **Ingestion + chunking** (deep phase): channel registry, uploads playlist, transcript fetch, clean-up, 3 chunking strategies compared on a small retrieval benchmark | chunks with exact timestamps for ~5 channels; experiment log names a winning chunker |
+| 2 | **Basic hybrid RAG + basic UI**: embeddings, full-text search, Reciprocal Rank Fusion, cited answers, `raven ask`, `/ask`, minimal Next.js page | ask a question in the browser, get cited timestamp links |
+| 3 | **Recency + creator diversification**: latest relevant video per creator, fallback when it's only a passing mention, per-creator caps | recency tests green on a fixture corpus |
+| 4 | **Stance extraction**: structured per-chunk claim extraction at ingest, grouping into bull / bear / conditional | opposing views appear as separate groups |
+| 5 | **Grounding**: citation validator, abstention, cross-encoder reranker | unsupported citations are caught and removed |
+| 6 | **UI polish**: answer cards like the brief's mock (creator, date, stance, "watch from 08:42") | demo-ready |
+| later | Golden set + LLM-as-judge eval harness (separate request) | |
+
+## Workflow per phase
+
+1. **Opus**: writes interfaces + *failing* tests for the phase, and marks the parts Yash writes with `# TODO(yash)`.
+2. **Sonnet**: builds the plumbing and writes `docs/guides/phase-N.md`, which explains each `TODO(yash)` part: what it is, why it matters, hints, and which tests cover it.
+3. **Yash**: implements the `TODO(yash)` parts until the tests pass.
+4. **Opus**: reviews Yash's and Sonnet's code.
+5. Nothing is committed or pushed until Yash approves the files and the message.
+
+### Test policy ("sensible tests")
+
+Test things that have one right answer: chunk boundaries keep timestamps, no transcript text is lost,
+overlap is correct, fusion math, the recency fallback rule, URL building, citation validation,
+DB constraints. Integration tests use a real Postgres. **No** asserting on LLM prose: that is what
+the golden set + LLM-as-judge are for. LLM and YouTube calls are always behind an interface and
+replaced with fakes or recorded fixtures in tests.
+
+## Design decisions (and why)
+
+| Decision | Why |
+|---|---|
+| **Ingestion runs on the laptop**, only the query side gets deployed | YouTube blocks most cloud-provider IPs for transcript fetching; a home IP works. Transcript source sits behind an interface so a paid transcript API can be swapped in later. |
+| Store **raw caption segments** (`transcripts.segments` JSONB) separately from chunks | Re-chunk with a new strategy without fetching from YouTube again (slow, rate-limited). |
+| `transcript_chunks.chunker` column | Several chunking strategies coexist in the DB, so Phase 1 can compare them on the same questions. |
+| Full-text search with the `'simple'` config | English stemming/stopwords would mangle romanised Hindi; `simple` = lowercase + split. Revisit if English recall suffers. |
+| `text-embedding-3-small`, `vector(1536)`, HNSW cosine index | OpenAI-only stack; handles Hinglish reasonably; the size is frozen in migration 0001. |
+| `published_at` only; `claim_context_date` deferred | Extracting "what date is this claim about" reliably is hard; revisit after evals exist. |
+| No Celery/Redis/Whisper in the MVP | `raven ingest` CLI (cron later) is enough for ~10 channels. |
+| Stances: bullish, bearish, neutral, conditional, uncertain | Ambiguous statements shouldn't be forced into bull/bear (per the brief). |
+
+## Open questions for Phase 1
+
+- Hinglish caption choice per video: manual English > auto English > auto Hindi translated to English by YouTube? Or keep the Hindi auto-captions and rely on multilingual embeddings? Decide with real samples.
+- "Latest *relevant* video" rule: what counts as a real discussion rather than a passing mention (chunk count over a score threshold? share of the video?). Decided in Phase 3 against the eval set.
+- Final channel list (5 to 10).
