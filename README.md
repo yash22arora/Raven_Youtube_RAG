@@ -6,7 +6,7 @@ Ask an investment question and get an answer built only from the latest discussi
 
 ## Status
 
-Phase 0 (scaffold) done. See [docs/PLAN.md](docs/PLAN.md) for the roadmap and design decisions.
+Phase 0 (scaffold) done. Phase 1 (ingestion + chunking) plumbing is built; the cleaning and chunking functions are Yash's to write, see [docs/guides/phase-1.md](docs/guides/phase-1.md). See [docs/PLAN.md](docs/PLAN.md) for the roadmap and design decisions.
 
 ## Quickstart
 
@@ -20,6 +20,21 @@ make migrate              # create the schema
 make test                 # full test suite
 make doctor               # sanity check
 make api                  # http://localhost:8000/health
+```
+
+## Phase 1 commands
+
+Needs `YOUTUBE_API_KEY` in `.env` (and `OPENAI_API_KEY` for the semantic chunker). Run transcript
+fetching from a home connection: YouTube blocks most cloud IPs.
+
+```bash
+uv run raven channels add @handle        # also: channels list, channels disable @handle
+uv run raven ingest discover             # new videos (Shorts skipped)
+uv run raven ingest transcripts --limit 10
+uv run raven ingest chunk --chunker time_window_v1   # or pause_v1, semantic_v1; --rechunk
+uv run raven ingest stats
+uv run raven chunks show VIDEO_ID --chunker time_window_v1
+uv run raven ingest export-transcripts data/raw
 ```
 
 ## Layout

@@ -7,12 +7,17 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.14",
     "fastapi>=0.115",
+    "httpx>=0.28",
+    "numpy>=2.1",
+    "openai>=3.67.0",
     "pgvector>=0.3.6",
     "psycopg[binary]>=3.2",
     "pydantic-settings>=2.6",
     "sqlalchemy>=2.0.36",
+    "tiktoken>=0.8",
     "typer>=0.15",
     "uvicorn[standard]>=0.32",
+    "youtube-transcript-api>=1.2",
 ]
 
 [project.scripts]

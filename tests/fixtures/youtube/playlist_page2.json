@@ -1,0 +1,15 @@
+{
+  "kind": "youtube#playlistItemListResponse",
+  "items": [
+    {
+      "snippet": {"publishedAt": "2026-11-20T09:00:00Z", "title": "Rupee outlook",
+                  "description": "", "resourceId": {"videoId": "vidCCC00003"}},
+      "contentDetails": {"videoId": "vidCCC00003", "videoPublishedAt": "2026-11-20T09:00:00Z"}
+    },
+    {
+      "snippet": {"publishedAt": "2026-10-01T09:00:00Z", "title": "Old video",
+                  "description": "", "resourceId": {"videoId": "vidDDD00004"}},
+      "contentDetails": {"videoId": "vidDDD00004", "videoPublishedAt": "2026-10-01T09:00:00Z"}
+    }
+  ]
+}

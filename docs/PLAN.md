@@ -53,10 +53,14 @@ replaced with fakes or recorded fixtures in tests.
 | `text-embedding-3-small`, `vector(1536)`, HNSW cosine index | OpenAI-only stack; handles Hinglish reasonably; the size is frozen in migration 0001. |
 | `published_at` only; `claim_context_date` deferred | Extracting "what date is this claim about" reliably is hard; revisit after evals exist. |
 | No Celery/Redis/Whisper in the MVP | `raven ingest` CLI (cron later) is enough for ~10 channels. |
+| **Shorts skipped** (videos under 180 s are not stored) | Short clips rarely contain real analysis and would add noise chunks. Threshold is a parameter of `discover_videos`. |
+| **Transcript language order**: manual EN, auto EN, manual HI, auto HI. No translation | Provisional. Keeps the creator's own words. Hindi auto-captions are used as they are (Devanagari) and left to the multilingual embedding model; see the open question below before trusting keyword search on them. |
+| **`TranscriptBlocked` stops the whole run** and leaves videos `pending` | A block (IP ban, rate limit, PO token) is not the video's fault; marking videos failed would poison the data. Re-run later or from a home connection. |
+| **Commit per video** (fetch and chunk) | Partial progress survives a block, a crash or Ctrl-C. All stages are idempotent. |
 | Stances: bullish, bearish, neutral, conditional, uncertain | Ambiguous statements shouldn't be forced into bull/bear (per the brief). |
 
 ## Open questions for Phase 1
 
-- Hinglish caption choice per video: manual English > auto English > auto Hindi translated to English by YouTube? Or keep the Hindi auto-captions and rely on multilingual embeddings? Decide with real samples.
+- Hinglish captions: Hindi auto-captions are in Devanagari ("NVIDIA" -> "एनवीडिया"), so keyword search won't match Latin-script queries. Keep as-is (current), use YouTube's auto-translated English track, transliterate, or LLM-rewrite entity names? Decide with real samples + the chunking benchmark.
 - "Latest *relevant* video" rule: what counts as a real discussion rather than a passing mention (chunk count over a score threshold? share of the video?). Decided in Phase 3 against the eval set.
 - Final channel list (5 to 10).

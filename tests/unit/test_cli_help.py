@@ -1,0 +1,26 @@
+import pytest
+from typer.testing import CliRunner
+
+from raven.cli import app
+
+COMMANDS = [
+    [],
+    ["channels"],
+    ["channels", "add"],
+    ["channels", "list"],
+    ["channels", "disable"],
+    ["ingest"],
+    ["ingest", "discover"],
+    ["ingest", "transcripts"],
+    ["ingest", "chunk"],
+    ["ingest", "stats"],
+    ["ingest", "export-transcripts"],
+    ["chunks"],
+    ["chunks", "show"],
+]
+
+
+@pytest.mark.parametrize("command", COMMANDS, ids=lambda c: " ".join(c) or "raven")
+def test_help_exits_zero(command: list[str]) -> None:
+    result = CliRunner().invoke(app, [*command, "--help"])
+    assert result.exit_code == 0, result.output

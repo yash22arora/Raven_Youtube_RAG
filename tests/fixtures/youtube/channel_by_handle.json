@@ -1,0 +1,11 @@
+{
+  "kind": "youtube#channelListResponse",
+  "items": [
+    {
+      "kind": "youtube#channel",
+      "id": "UCabc123exampleChannel01",
+      "snippet": {"title": "Example Finance", "customUrl": "@examplefinance"},
+      "contentDetails": {"relatedPlaylists": {"uploads": "UUabc123exampleChannel01"}}
+    }
+  ]
+}
