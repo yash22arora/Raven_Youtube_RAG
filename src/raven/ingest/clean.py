@@ -15,6 +15,8 @@ Rules that must hold (the tests check every one):
   4. Cleaning twice gives the same result as cleaning once (idempotent).
 """
 
+import dataclasses
+import html
 import re
 from collections.abc import Sequence
 
@@ -23,7 +25,35 @@ from raven.ingest.types import Segment
 # Anything in square brackets: [Music], [Applause], [संगीत], [laughter] ...
 BRACKET_TAG = re.compile(r"\[[^\]]*\]")
 # Whole-word fillers only: "um" goes, "umbrella" stays. Case-insensitive.
-FILLER_WORDS = ("uh", "uhh", "um", "umm", "hmm")
+FILLER_WORDS = (
+    # Basic hesitation sounds
+    "uh",
+    "uhh",
+    "uhhh",
+    "um",
+    "umm",
+    "ummm",
+    "err",
+    "errr",
+    "ah",
+    "ahh",
+    "eh",
+    "ehh",
+    # Thinking / processing sounds
+    "hmm",
+    "hmmm",
+    "hmmmm",
+    "mmm",
+    "mmmm",
+    "mhm",
+    "mm-hmm",
+    "uh-huh",
+    "uh huh",
+    "huh",
+)
+filler_pattern = re.compile(
+    r"\b(" + "|".join(re.escape(word) for word in FILLER_WORDS) + r")\b", re.IGNORECASE
+)
 
 
 def clean_text(text: str) -> str:
@@ -38,9 +68,14 @@ def clean_text(text: str) -> str:
     Keep the original casing: full-text search lowercases on its own, and the answer
     UI should show the creator's words as they were.
     """
-    # TODO(yash): implement. Hints: `html.unescape`, BRACKET_TAG.sub, a regex with \b word
-    # boundaries built from FILLER_WORDS (re.IGNORECASE), then " ".join(text.split()).
-    raise NotImplementedError
+    cleaned_text = text
+    cleaned_text = html.unescape(cleaned_text)
+    cleaned_text = BRACKET_TAG.sub(" ", cleaned_text)
+    cleaned_text = filler_pattern.sub("", cleaned_text)
+    cleaned_text = " ".join(cleaned_text.split())
+    cleaned_text = cleaned_text.strip()
+
+    return cleaned_text
 
 
 def clean_segments(segments: Sequence[Segment]) -> list[Segment]:
@@ -50,5 +85,17 @@ def clean_segments(segments: Sequence[Segment]) -> list[Segment]:
     duration so it ends exactly where the next one starts. Never change any start.
     Do the overlap fix AFTER dropping empties: the "next" segment is the next one kept.
     """
-    # TODO(yash): implement using clean_text.
-    raise NotImplementedError
+    cleaned_segments = [
+        dataclasses.replace(segment, text=clean_text(segment.text)) for segment in segments
+    ]
+    # Drop empty segments
+    cleaned_segments = [segment for segment in cleaned_segments if segment.text]
+    # Fix overlaps
+    for i in range(len(cleaned_segments) - 1):
+        current_segment = cleaned_segments[i]
+        next_segment = cleaned_segments[i + 1]
+        if current_segment.start + current_segment.duration > next_segment.start:
+            # Adjust the duration to end at the start of the next segment
+            new_duration = next_segment.start - current_segment.start
+            cleaned_segments[i] = dataclasses.replace(current_segment, duration=new_duration)
+    return cleaned_segments
