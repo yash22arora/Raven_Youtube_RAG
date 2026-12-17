@@ -51,12 +51,42 @@ class TimeWindowChunker:
 
     def window_end_index(self, segments: Sequence[Segment], anchor: int) -> int:
         """Rule 2: index of the last segment in the window anchored at `anchor`."""
-        # TODO(yash): implement.
-        raise NotImplementedError
+        window_limit = segments[anchor].start + self.window_seconds
+        last = anchor
+        # Walk right while the NEXT segment still starts inside [anchor.start, window_limit).
+        # Only start times matter: a segment that starts at 59 s and runs to 65 s is in.
+        while last + 1 < len(segments) and segments[last + 1].start < window_limit:
+            last += 1
+        return last
 
     def groups(self, segments: Sequence[Segment]) -> list[tuple[int, int]]:
-        # TODO(yash): implement rules 1, 3 and 4 using window_end_index.
-        raise NotImplementedError
+        groups: list[tuple[int, int]] = []
+        anchor = 0  # rule 1: the first window starts at the first segment
+        while anchor < len(segments):
+            last = self.window_end_index(segments, anchor)
+            groups.append((anchor, last))
+            if last == len(segments) - 1:
+                break  # rule 3: this window reached the final segment
+
+            # Rule 4: the next window starts ~step seconds later, at the first segment that
+            # starts at or after anchor.start + step ...
+            next_anchor = self._first_index_at_or_after(
+                segments, segments[anchor].start + self.step, begin=anchor + 1
+            )
+            # ... unless that window would add nothing new (happens after a long silence):
+            # then start right after this window's last segment instead.
+            if next_anchor > last or self.window_end_index(segments, next_anchor) <= last:
+                next_anchor = last + 1
+            anchor = next_anchor
+        return groups
+
+    @staticmethod
+    def _first_index_at_or_after(segments: Sequence[Segment], time: float, begin: int) -> int:
+        """First index >= `begin` whose segment starts at or after `time` (len if none)."""
+        index = begin
+        while index < len(segments) and segments[index].start < time:
+            index += 1
+        return index
 
     def chunk(self, segments: Sequence[Segment]) -> list[Chunk]:
         return build_chunks(segments, self.groups(segments), self.count_tokens)
