@@ -18,7 +18,7 @@ Answers must:
 | # | Phase | Done when |
 |---|-------|-----------|
 | 0 | **Scaffold**: uv, Postgres + pgvector, schema, migrations, test harness | `make test` green |
-| 1 | **Ingestion + chunking** (deep phase): channel registry, uploads playlist, transcript fetch, clean-up, 3 chunking strategies compared on a small retrieval benchmark | chunks with exact timestamps for ~5 channels; experiment log names a winning chunker |
+| 1 | **Ingestion + chunking** (deep phase): channel registry, uploads playlist, transcript fetch, clean-up, 3 chunking strategies compared on a small retrieval benchmark, YouTube chapters parsed from descriptions as chunk topics | chunks with exact timestamps for ~5 channels; experiment log names a winning chunker |
 | 2 | **Basic hybrid RAG + basic UI**: embeddings, full-text search, Reciprocal Rank Fusion, cited answers, `raven ask`, `/ask`, minimal Next.js page | ask a question in the browser, get cited timestamp links |
 | 3 | **Recency + creator diversification**: latest relevant video per creator, fallback when it's only a passing mention, per-creator caps | recency tests green on a fixture corpus |
 | 4 | **Stance extraction**: structured per-chunk claim extraction at ingest, grouping into bull / bear / conditional | opposing views appear as separate groups |
@@ -57,6 +57,10 @@ replaced with fakes or recorded fixtures in tests.
 | **Transcript language order**: manual EN, auto EN, manual HI, auto HI. No translation | Provisional. Keeps the creator's own words. Hindi auto-captions are used as they are (Devanagari) and left to the multilingual embedding model; see the open question below before trusting keyword search on them. |
 | **`TranscriptBlocked` stops the whole run** and leaves videos `pending` | A block (IP ban, rate limit, PO token) is not the video's fault; marking videos failed would poison the data. Re-run later or from a home connection. |
 | **Commit per video** (fetch and chunk) | Partial progress survives a block, a crash or Ctrl-C. All stages are idempotent. |
+| **YouTube chapters as chunk topics** | Many creators list chapters in the description (`12:30 NVIDIA valuation`). Parse them (no LLM, no re-fetch: descriptions are already stored), store them per video, and give each chunk the chapter(s) its time range overlaps. Free, creator-written topic labels for retrieval filters, answer cards and eyeballing chunks. Videos without chapters get no topic (an LLM topic label can come later). Needs a migration. |
+| **Discovery pages past Shorts** (`max_videos` = newest *long* videos; `max_scan` = 500 uploads) | Nikhil Kamath's 10 newest uploads were all Shorts, so "newest 10 uploads" found nothing. Discovery now reads the uploads playlist page by page until it has enough long videos, capped so a Shorts-only channel can't page forever. |
+| **`semantic_v2`** (95th percentile) next to `semantic_v1` (90th) | On the first real ingestion v1 made 2-2.4x more chunks than the other chunkers (~80 tokens, ~20 s each): the percentile rule cuts at the top 10% of meaning jumps even inside one topic. v2 cuts at the top 5% only. Both stay, so the benchmark decides. |
+| **Embedding cache** (`embedding_cache`, key = model + sha256 of the exact text) | Every text sent to OpenAI is stored with its vector, so re-chunking, tuning and re-running the benchmark only pay for texts never seen before. Keyed by model because vectors from different models aren't comparable. Committed together with the chunks that used it. |
 | Stances: bullish, bearish, neutral, conditional, uncertain | Ambiguous statements shouldn't be forced into bull/bear (per the brief). |
 
 ## Open questions for Phase 1

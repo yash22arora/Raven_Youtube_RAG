@@ -11,6 +11,7 @@ from raven.ingest.types import word_count
         ("time_window_v1", TimeWindowChunker),
         ("pause_v1", PauseChunker),
         ("semantic_v1", SemanticChunker),
+        ("semantic_v2", SemanticChunker),
     ],
 )
 def test_builds_right_class(name: str, cls: type) -> None:
@@ -22,7 +23,7 @@ def test_builds_right_class(name: str, cls: type) -> None:
 
 
 def test_names_constant_matches() -> None:
-    assert CHUNKER_NAMES == ("time_window_v1", "pause_v1", "semantic_v1")
+    assert CHUNKER_NAMES == ("time_window_v1", "pause_v1", "semantic_v1", "semantic_v2")
 
 
 def test_defaults() -> None:
@@ -31,6 +32,11 @@ def test_defaults() -> None:
     pause = make_chunker("pause_v1")
     assert (pause.max_tokens, pause.pause_seconds, pause.hard_gap_seconds) == (250, 1.0, 8.0)
     assert pause.overlap_segments == 1
+    embed = lambda texts: [[1.0] for _ in texts]  # noqa: E731
+    assert make_chunker("semantic_v1", embed=embed).breakpoint_percentile == 90
+    # v2 cuts only at the top 5% of meaning jumps: fewer, larger chunks than v1
+    v2 = make_chunker("semantic_v2", embed=embed)
+    assert (v2.breakpoint_percentile, v2.buffer, v2.max_tokens) == (95, 1, 300)
 
 
 def test_unknown_name_lists_valid_names() -> None:
@@ -38,6 +44,7 @@ def test_unknown_name_lists_valid_names() -> None:
         make_chunker("nope")
 
 
-def test_semantic_requires_embed() -> None:
+@pytest.mark.parametrize("name", ["semantic_v1", "semantic_v2"])
+def test_semantic_requires_embed(name: str) -> None:
     with pytest.raises(ValueError, match="embed"):
-        make_chunker("semantic_v1")
+        make_chunker(name)

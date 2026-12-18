@@ -11,6 +11,8 @@ transcript_chunks  chunks produced by a named chunker. Several chunkers can coex
                    (column `chunker`), which is how the Phase 1 comparison works.
 chunk_claims       Phase 4: claim-level stance extraction (bullish/bearish/...)
 query_logs         every question, what was retrieved and what was answered (debugging + evals)
+embedding_cache    every text ever embedded, keyed by (model, sha256 of the text), so re-chunking
+                   and re-running experiments never pays OpenAI twice for the same text
 """
 
 from datetime import datetime
@@ -155,4 +157,13 @@ class QueryLog(Base):
     retrieved: Mapped[list | None] = mapped_column(JSONB)  # chunk ids + scores per stage
     answer: Mapped[str | None] = mapped_column(Text)
     latency_ms: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EmbeddingCache(Base):
+    __tablename__ = "embedding_cache"
+
+    model: Mapped[str] = mapped_column(String(64), primary_key=True)
+    text_hash: Mapped[str] = mapped_column(String(64), primary_key=True)  # sha256 hex of the text
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

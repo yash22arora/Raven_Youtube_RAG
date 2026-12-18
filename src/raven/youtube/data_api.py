@@ -10,6 +10,7 @@ is far below the limit. Listing uploads via the uploads playlist is used instead
 """
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -104,19 +105,19 @@ class YouTubeDataClient:
             uploads_playlist_id=item["contentDetails"]["relatedPlaylists"]["uploads"],
         )
 
-    def list_uploads(
+    def iter_upload_pages(
         self,
         uploads_playlist_id: str,
-        max_videos: int = 50,
         published_after: datetime | None = None,
-    ) -> list[VideoInfo]:
-        """Newest-first uploads. Stops at max_videos or at the first video older than the cutoff.
+    ) -> Iterator[list[VideoInfo]]:
+        """Yield the uploads playlist one page (up to 50 videos) at a time, newest first.
 
-        The uploads playlist is newest-first, so once one item is too old, all later ones are.
+        A generator, so the next page is only requested when the caller asks for it: discovery
+        can stop as soon as it has enough long videos. Stops at the first video older than
+        `published_after` (the playlist is newest-first, so every later one is older too).
         """
-        videos: list[VideoInfo] = []
         page_token: str | None = None
-        while len(videos) < max_videos:
+        while True:
             params: dict[str, Any] = {
                 "part": "snippet,contentDetails",
                 "playlistId": uploads_playlist_id,
@@ -125,17 +126,33 @@ class YouTubeDataClient:
             if page_token:
                 params["pageToken"] = page_token
             data = self._get("playlistItems", params)
+            page: list[VideoInfo] = []
             for item in data.get("items", []):
                 video = _video_from_item(item)
                 if video is None:
                     continue
                 if published_after and video.published_at < published_after:
-                    return videos
-                videos.append(video)
-                if len(videos) >= max_videos:
-                    return videos
+                    if page:
+                        yield page
+                    return
+                page.append(video)
+            if page:
+                yield page
             page_token = data.get("nextPageToken")
             if not page_token:
+                return
+
+    def list_uploads(
+        self,
+        uploads_playlist_id: str,
+        max_videos: int = 50,
+        published_after: datetime | None = None,
+    ) -> list[VideoInfo]:
+        """Newest-first uploads, at most `max_videos`, stopping at the `published_after` cutoff."""
+        videos: list[VideoInfo] = []
+        for page in self.iter_upload_pages(uploads_playlist_id, published_after):
+            videos.extend(page[: max_videos - len(videos)])
+            if len(videos) >= max_videos:
                 break
         return videos
 

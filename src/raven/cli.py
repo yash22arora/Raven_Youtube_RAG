@@ -131,7 +131,7 @@ def _find_channel(session: Session, key: str) -> Channel | None:
 
 @ingest_app.command("discover")
 def ingest_discover(
-    max_videos: int = typer.Option(50, help="Newest uploads to look at per channel"),
+    max_videos: int = typer.Option(50, help="Newest LONG videos to cover per channel"),
     channel: str | None = typer.Option(None, help="Only this channel (name or id)"),
 ) -> None:
     """Find new videos on enabled channels (Shorts are skipped)."""
@@ -152,7 +152,8 @@ def ingest_discover(
                 typer.echo(f"{ch.name}: {exc}", err=True)
                 raise typer.Exit(1) from exc
             typer.echo(
-                f"{ch.name}: new={r.new} existing={r.existing} skipped_short={r.skipped_short}"
+                f"{ch.name}: new={r.new} existing={r.existing} "
+                f"skipped_short={r.skipped_short} scanned={r.scanned}"
             )
 
 
@@ -185,14 +186,17 @@ def ingest_chunk(
 ) -> None:
     """Clean transcripts and split them into chunks with the chosen strategy."""
     check_chunker(chunker)
-    embed = None
-    if chunker == "semantic_v1":
-        from raven.embeddings import OpenAIEmbedder
-
-        embed = OpenAIEmbedder()
     with open_session() as session:
+        embed = None
+        if chunker.startswith("semantic"):
+            from raven.embeddings import CachedEmbedder, OpenAIEmbedder, PostgresEmbeddingStore
+
+            # Cached: re-chunking or tuning only pays OpenAI for texts never embedded before.
+            embed = CachedEmbedder(OpenAIEmbedder(), PostgresEmbeddingStore(session))
         r = chunk_videos(session, make_chunker(chunker, embed=embed), rechunk=rechunk)
     typer.echo(f"chunked {r.videos} videos into {r.chunks} chunks ({chunker})")
+    if embed is not None:
+        typer.echo(f"embeddings: {embed.hits} from cache, {embed.misses} new (paid)")
 
 
 @ingest_app.command("stats")

@@ -8,7 +8,11 @@ from raven.ingest.chunking import Chunker, PauseChunker, SemanticChunker, TimeWi
 from raven.ingest.chunking.semantic import Embedder
 from raven.ingest.types import TokenCounter, tiktoken_count
 
-CHUNKER_NAMES = ("time_window_v1", "pause_v1", "semantic_v1")
+# v1 cut at the top 10% of meaning jumps and produced ~80-token chunks (about 20 s each) on real
+# videos: too fine. v2 cuts only at the top 5%. Both stay available so the benchmark can compare.
+SEMANTIC_PERCENTILES = {"semantic_v1": 90.0, "semantic_v2": 95.0}
+
+CHUNKER_NAMES = ("time_window_v1", "pause_v1", "semantic_v1", "semantic_v2")
 
 
 def make_chunker(
@@ -26,14 +30,15 @@ def make_chunker(
             overlap_segments=1,
             count_tokens=count_tokens,
         )
-    if name == "semantic_v1":
+    if name in SEMANTIC_PERCENTILES:
         if embed is None:
-            raise ValueError("semantic_v1 needs an embed function")
+            raise ValueError(f"{name} needs an embed function")
         return SemanticChunker(
             embed=embed,
             buffer=1,
-            breakpoint_percentile=90,
+            breakpoint_percentile=SEMANTIC_PERCENTILES[name],
             max_tokens=300,
             count_tokens=count_tokens,
+            name=name,
         )
     raise ValueError(f"unknown chunker {name!r}; valid names: {', '.join(CHUNKER_NAMES)}")

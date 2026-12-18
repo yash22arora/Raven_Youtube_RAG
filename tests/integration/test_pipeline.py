@@ -32,6 +32,14 @@ class FakeClient:
     def list_uploads(self, playlist_id: str, max_videos: int = 50, published_after=None):
         return self.uploads[:max_videos]
 
+    page_size = 50
+    pages_requested = 0
+
+    def iter_upload_pages(self, playlist_id: str, published_after=None):
+        for i in range(0, len(self.uploads), self.page_size):
+            self.pages_requested += 1
+            yield self.uploads[i : i + self.page_size]
+
     def video_durations(self, ids: list[str]) -> dict[str, int]:
         return {i: self.durations[i] for i in ids if i in self.durations}
 
@@ -68,6 +76,37 @@ def test_discover_inserts_new_and_skips_shorts_and_is_idempotent(db_session: Ses
     again = discover_videos(db_session, client, channel)
     assert (again.new, again.existing) == (0, 2)
     assert len(list(db_session.scalars(select(Video)))) == 2
+
+
+def test_discover_pages_past_shorts_until_it_finds_enough_long_videos(db_session: Session) -> None:
+    # A channel whose 12 newest uploads are Shorts: looking at only the newest N uploads would
+    # find nothing. Discovery keeps paging until it has `max_videos` long videos.
+    client = FakeClient()
+    client.page_size = 5
+    channel = add_channel(db_session, client, "@x")
+    shorts = [upload(f"short{i}", i) for i in range(12)]
+    longs = [upload(f"long{i}", 20 + i) for i in range(3)]
+    client.uploads = shorts + longs
+    client.durations = {v.youtube_video_id: 45 for v in shorts} | {
+        v.youtube_video_id: 900 for v in longs
+    }
+
+    report = discover_videos(db_session, client, channel, max_videos=2)
+    assert (report.new, report.skipped_short) == (2, 12)
+    stored = {v.youtube_video_id for v in db_session.scalars(select(Video))}
+    assert stored == {"long0", "long1"}  # the two newest long videos, not the third
+
+
+def test_discover_gives_up_after_max_scan_uploads(db_session: Session) -> None:
+    client = FakeClient()
+    client.page_size = 10
+    channel = add_channel(db_session, client, "@x")
+    client.uploads = [upload(f"short{i}", i) for i in range(30)]
+    client.durations = {v.youtube_video_id: 30 for v in client.uploads}
+
+    report = discover_videos(db_session, client, channel, max_videos=5, max_scan=20)
+    assert (report.new, report.skipped_short, report.scanned) == (0, 20, 20)
+    assert client.pages_requested == 2  # never asked for the third page
 
 
 class FakeSource:

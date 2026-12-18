@@ -91,6 +91,21 @@ def test_list_uploads_paginates_and_skips_private() -> None:
     assert videos[0].published_at == datetime(2026, 12, 5, 8, 30, tzinfo=UTC)
 
 
+def test_iter_upload_pages_fetches_one_page_at_a_time() -> None:
+    client, seen = make_client(playlist_handler)
+    pages = client.iter_upload_pages("UU1")
+    first = next(pages)
+    assert len(seen) == 1  # the second page is only requested when someone asks for it
+    rest = [video for page in pages for video in page]
+    assert len(seen) == 2
+    assert [v.youtube_video_id for v in first + rest] == [
+        "vidAAA00001",
+        "vidBBB00002",
+        "vidCCC00003",
+        "vidDDD00004",
+    ]
+
+
 def test_list_uploads_respects_max_videos() -> None:
     client, seen = make_client(playlist_handler)
     videos = client.list_uploads("UU1", max_videos=2)

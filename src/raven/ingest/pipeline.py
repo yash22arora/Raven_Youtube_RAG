@@ -37,6 +37,7 @@ class DiscoverReport:
     new: int = 0
     existing: int = 0
     skipped_short: int = 0
+    scanned: int = 0  # uploads looked at, Shorts included
 
 
 @dataclass
@@ -74,44 +75,59 @@ def discover_videos(
     channel: Channel,
     max_videos: int = 50,
     min_duration_seconds: int = 180,
+    max_scan: int = 500,
 ) -> DiscoverReport:
-    """Insert the channel's newest uploads we do not have yet, as 'pending'.
+    """Make sure we know the channel's `max_videos` newest LONG videos; insert new ones as pending.
 
-    Videos shorter than `min_duration_seconds` (Shorts, teasers, upcoming livestreams that report
-    a zero duration) are not stored: they rarely hold real analysis. Known videos are left
-    untouched.
+    Uploads are read page by page (newest first). Videos shorter than `min_duration_seconds`
+    (Shorts, teasers, upcoming livestreams that report a zero duration) are skipped and do not
+    count towards `max_videos`, so a channel that posts mostly Shorts is still covered: we keep
+    paging until we have enough long videos. Videos we already have count towards `max_videos`
+    and are left untouched. `max_scan` caps how many uploads we look at in total, so a channel
+    of nothing but Shorts cannot make us page forever (each page costs 1 quota unit).
     """
     report = DiscoverReport()
     if not channel.uploads_playlist_id:
         raise ValueError(f"channel {channel.name!r} has no uploads playlist; re-add it")
-    uploads = client.list_uploads(channel.uploads_playlist_id, max_videos=max_videos)
-    known = set(
-        session.scalars(
-            select(Video.youtube_video_id).where(
-                Video.youtube_video_id.in_([v.youtube_video_id for v in uploads])
-            )
+
+    long_videos = 0  # existing + new long videos seen so far
+    for page in client.iter_upload_pages(channel.uploads_playlist_id):
+        page = page[: max_scan - report.scanned]
+        report.scanned += len(page)
+        ids = [v.youtube_video_id for v in page]
+        known = set(
+            session.scalars(select(Video.youtube_video_id).where(Video.youtube_video_id.in_(ids)))
         )
-    )
-    report.existing = len(known)
-    fresh = [v for v in uploads if v.youtube_video_id not in known]
-    durations = client.video_durations([v.youtube_video_id for v in fresh]) if fresh else {}
-    for video in fresh:
-        seconds = durations.get(video.youtube_video_id, 0)
-        if seconds < min_duration_seconds:
-            report.skipped_short += 1
-            continue
-        session.add(
-            Video(
-                youtube_video_id=video.youtube_video_id,
-                channel_id=channel.id,
-                title=video.title,
-                description=video.description,
-                published_at=video.published_at,
-                duration_seconds=seconds,
-                transcript_status="pending",
+        fresh = [i for i in ids if i not in known]
+        durations = client.video_durations(fresh) if fresh else {}
+
+        for video in page:
+            if long_videos >= max_videos:
+                break
+            if video.youtube_video_id in known:
+                report.existing += 1  # stored videos are long by construction
+                long_videos += 1
+                continue
+            seconds = durations.get(video.youtube_video_id, 0)
+            if seconds < min_duration_seconds:
+                report.skipped_short += 1
+                continue
+            session.add(
+                Video(
+                    youtube_video_id=video.youtube_video_id,
+                    channel_id=channel.id,
+                    title=video.title,
+                    description=video.description,
+                    published_at=video.published_at,
+                    duration_seconds=seconds,
+                    transcript_status="pending",
+                )
             )
-        )
-        report.new += 1
+            report.new += 1
+            long_videos += 1
+
+        if long_videos >= max_videos or report.scanned >= max_scan:
+            break
     session.commit()
     return report
 
