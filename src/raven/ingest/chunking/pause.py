@@ -59,17 +59,64 @@ class PauseChunker:
 
     def is_soft_boundary(self, segments: Sequence[Segment], i: int) -> bool:
         """True if a chunk may end nicely after segment i."""
-        # TODO(yash): implement (see definitions above). The last segment counts as a boundary.
-        raise NotImplementedError
+        if i >= len(segments) - 1:
+            return True  # last segment is always a soft boundary
+        gap = segments[i + 1].start - segments[i].end
+        return gap >= self.pause_seconds or segments[i].text.endswith(SENTENCE_END)
 
     def is_hard_break(self, segments: Sequence[Segment], i: int) -> bool:
         """True if no chunk may contain both segment i and segment i+1."""
-        # TODO(yash): implement. The last segment is not a hard break (there is no i+1).
-        raise NotImplementedError
+        if i >= len(segments) - 1:
+            return False
+        gap = segments[i + 1].start - segments[i].end
+        return gap >= self.hard_gap_seconds
+
+    def _tokens(self, segments: Sequence[Segment], first: int, last: int) -> int:
+        """Token count of segments first..last joined, the same way build_chunks joins them."""
+        return self.count_tokens(" ".join(s.text for s in segments[first : last + 1]))
+
+    def _grow(self, segments: Sequence[Segment], start: int) -> int:
+        """Rule 1: extend a chunk from `start` while the next segment fits and no hard break."""
+        end = start
+        while (
+            end + 1 < len(segments)
+            and not self.is_hard_break(segments, end)
+            and self._tokens(segments, start, end + 1) <= self.max_tokens
+        ):
+            end += 1
+        return end
 
     def groups(self, segments: Sequence[Segment]) -> list[tuple[int, int]]:
-        # TODO(yash): implement the packing rules in the module docstring.
-        raise NotImplementedError
+        groups: list[tuple[int, int]] = []
+        last_index = len(segments) - 1
+        start, prev_last = 0, -1
+        while start <= last_index:
+            end = self._grow(segments, start)
+
+            # Rule 2: decide where to cut. Back off only when growth stopped because the next
+            # segment would overflow; at the end of input or a hard break, cut right here.
+            cut = end
+            stopped_by_overflow = end < last_index and not self.is_hard_break(segments, end)
+            if stopped_by_overflow:
+                # Rule 5: only boundaries after the previous chunk's end, so we add something new.
+                lowest = max(start, prev_last + 1)
+                for i in range(end, lowest - 1, -1):
+                    if self.is_soft_boundary(segments, i):
+                        cut = i
+                        break
+            groups.append((start, cut))
+            if cut == last_index:
+                break
+
+            # Rule 4: where the next chunk starts.
+            if self.is_hard_break(segments, cut):
+                next_start = cut + 1  # fresh start, no overlap across a long silence
+            else:
+                next_start = max(start + 1, cut - self.overlap_segments + 1)
+                if self._tokens(segments, next_start, cut + 1) > self.max_tokens:
+                    next_start = cut + 1  # overlap would leave no room for a new segment
+            start, prev_last = next_start, cut
+        return groups
 
     def chunk(self, segments: Sequence[Segment]) -> list[Chunk]:
         return build_chunks(segments, self.groups(segments), self.count_tokens)

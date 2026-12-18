@@ -126,3 +126,24 @@ def test_token_limit_holds_on_a_long_transcript():
 def test_invalid_settings_are_rejected(kwargs):
     with pytest.raises(ValueError):
         PauseChunker(**kwargs)
+
+
+def test_no_back_off_when_everything_fits():
+    # The whole transcript fits in one chunk, so there is no overflow and nothing to back off
+    # from, even though there is a pause after segment 2.
+    segs = with_gaps([2] * 6, gaps={2: 1.5})
+    assert PauseChunker(max_tokens=100, overlap_segments=0).groups(segs) == [(0, 5)]
+
+
+def test_no_back_off_at_a_hard_break():
+    # The chunk stops at the hard break (after segment 3), not at the earlier pause.
+    segs = with_gaps([2] * 8, gaps={1: 1.5, 3: 20.0})
+    assert PauseChunker(max_tokens=100, overlap_segments=0).groups(segs) == [(0, 3), (4, 7)]
+
+
+def test_back_off_ignores_boundaries_inside_the_overlap():
+    # Sentence end after segment 4 only. Chunk 2 starts at 4 (overlap 1); when it overflows,
+    # backing off to 4 would add nothing new, so it cuts at the token limit instead (rule 5).
+    texts = [f"w{i} x." if i == 4 else f"w{i} x" for i in range(12)]
+    groups = PauseChunker(max_tokens=10, overlap_segments=1).groups(back_to_back(texts))
+    assert groups == [(0, 4), (4, 8), (8, 11)]
