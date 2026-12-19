@@ -1,0 +1,21 @@
+{
+  "kind": "youtube#playlistItemListResponse",
+  "nextPageToken": "PAGE2",
+  "items": [
+    {
+      "snippet": {"publishedAt": "2026-12-05T09:00:00Z", "title": "NVIDIA after earnings",
+                  "description": "My view on NVDA", "resourceId": {"videoId": "vidAAA00001"}},
+      "contentDetails": {"videoId": "vidAAA00001", "videoPublishedAt": "2026-12-05T08:30:00Z"}
+    },
+    {
+      "snippet": {"publishedAt": "2026-12-03T09:00:00Z", "title": "Private video",
+                  "description": "This video is private.", "resourceId": {"videoId": "vidPRIV0001"}},
+      "contentDetails": {"videoId": "vidPRIV0001"}
+    },
+    {
+      "snippet": {"publishedAt": "2026-12-01T09:00:00Z", "title": "Gold or equities?",
+                  "description": "", "resourceId": {"videoId": "vidBBB00002"}},
+      "contentDetails": {"videoId": "vidBBB00002", "videoPublishedAt": "2026-12-01T09:00:00Z"}
+    }
+  ]
+}

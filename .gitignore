@@ -21,3 +21,6 @@ data/raw/
 # Frontend (Phase 2+)
 node_modules/
 .next/
+
+# Benchmark results: JSON stays local, markdown reports can be committed
+bench/results/*.json

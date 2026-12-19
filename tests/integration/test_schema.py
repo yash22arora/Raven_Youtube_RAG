@@ -94,3 +94,29 @@ def test_deleting_a_video_removes_its_chunks(db_session):
         select(TranscriptChunk).where(TranscriptChunk.video_id == video.id)
     ).all()
     assert remaining == []
+
+
+def test_chapter_columns_default_to_unparsed_and_no_topics(db_session):
+    video = make_video(db_session, make_channel(db_session))
+    chunk = make_chunk(db_session, video)
+    db_session.refresh(video)
+    db_session.refresh(chunk)
+    assert video.chapters is None  # NULL = not parsed yet
+    assert video.chapters_source is None  # NULL = YouTube not asked yet
+    assert chunk.topics == []
+
+
+def test_topics_are_indexed_for_array_filters(db_session):
+    indexdef = db_session.execute(
+        text("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_transcript_chunks_topics'")
+    ).scalar_one()
+    assert "USING gin" in indexdef
+    video = make_video(db_session, make_channel(db_session))
+    tagged = make_chunk(db_session, video, chunk_index=0)
+    make_chunk(db_session, video, chunk_index=1)
+    tagged.topics = ["NVIDIA", "Gold"]
+    db_session.flush()
+    found = db_session.scalars(
+        select(TranscriptChunk.id).where(TranscriptChunk.topics.contains(["NVIDIA"]))
+    ).all()
+    assert found == [tagged.id]

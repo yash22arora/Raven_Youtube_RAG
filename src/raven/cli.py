@@ -1,12 +1,69 @@
 """`raven` command line. Phase 1 adds `ingest`, Phase 2 adds `ask`."""
 
+import json
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Annotated
+
 import typer
-from sqlalchemy import text
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session, sessionmaker
 
 from raven import __version__
+from raven.citations import format_timestamp, youtube_timestamp_url
+from raven.config import get_settings
 from raven.db import get_engine
+from raven.ingest.chunking.registry import CHUNKER_NAMES, make_chunker
+from raven.ingest.pipeline import (
+    add_channel,
+    assign_chapters,
+    chunk_videos,
+    discover_videos,
+    fetch_transcripts,
+    fetch_youtube_chapters,
+)
+from raven.models import Channel, Transcript, TranscriptChunk, Video
+from raven.youtube.chapters import YtDlpChapterSource
+from raven.youtube.data_api import ChannelNotFound, YouTubeApiError, YouTubeDataClient
+from raven.youtube.transcripts import YouTubeTranscriptApiSource
 
 app = typer.Typer(help="Raven: grounded RAG over finance YouTube channels", no_args_is_help=True)
+channels_app = typer.Typer(help="Manage the channels you follow", no_args_is_help=True)
+ingest_app = typer.Typer(help="Phase 1: discover, fetch, chunk", no_args_is_help=True)
+chunks_app = typer.Typer(help="Inspect chunks", no_args_is_help=True)
+app.add_typer(channels_app, name="channels")
+app.add_typer(ingest_app, name="ingest")
+bench_app = typer.Typer(help="Benchmarks", no_args_is_help=True)
+app.add_typer(chunks_app, name="chunks")
+app.add_typer(bench_app, name="bench")
+
+
+@contextmanager
+def open_session() -> Iterator[Session]:
+    factory = sessionmaker(bind=get_engine(), expire_on_commit=False)
+    with factory() as session:
+        yield session
+
+
+def youtube_client() -> YouTubeDataClient:
+    key = get_settings().youtube_api_key
+    if not key:
+        typer.echo(
+            "YOUTUBE_API_KEY is not set. Create an API key in Google Cloud Console "
+            "(enable 'YouTube Data API v3') and put it in .env. See docs/guides/phase-1.md.",
+            err=True,
+        )
+        raise typer.Exit(1)
+    return YouTubeDataClient(key)
+
+
+def check_chunker(name: str) -> str:
+    if name not in CHUNKER_NAMES:
+        typer.echo(f"unknown chunker {name!r}; choose from: {', '.join(CHUNKER_NAMES)}", err=True)
+        raise typer.Exit(1)
+    return name
 
 
 @app.command()
@@ -27,6 +84,341 @@ def doctor() -> None:
     typer.echo("database: reachable")
     typer.echo(f"pgvector: {'installed' if has_vector else 'MISSING (run make migrate)'}")
     typer.echo(f"migration: {revision or 'none (run make migrate)'}")
+
+
+@channels_app.command("add")
+def channels_add(
+    handles: Annotated[list[str], typer.Argument(help="@handle or UC... id")],
+) -> None:
+    """Add (or refresh) channels by handle or channel id."""
+    client = youtube_client()
+    with open_session() as session:
+        for handle in handles:
+            try:
+                channel = add_channel(session, client, handle)
+            except (ChannelNotFound, YouTubeApiError) as exc:
+                typer.echo(f"{handle}: {exc}", err=True)
+                continue
+            typer.echo(f"{channel.name} ({channel.youtube_channel_id})")
+
+
+@channels_app.command("list")
+def channels_list() -> None:
+    """List channels with their video counts."""
+    with open_session() as session:
+        counts = dict(
+            session.execute(select(Video.channel_id, func.count()).group_by(Video.channel_id)).all()
+        )
+        for ch in session.scalars(select(Channel).order_by(Channel.id)):
+            flag = "on " if ch.enabled else "off"
+            typer.echo(
+                f"[{flag}] {ch.name}  {ch.youtube_channel_id}  videos={counts.get(ch.id, 0)}"
+            )
+
+
+@channels_app.command("disable")
+def channels_disable(handle: str) -> None:
+    """Stop discovering/fetching a channel (data is kept). Match by name or channel id."""
+    with open_session() as session:
+        channel = _find_channel(session, handle)
+        if channel is None:
+            typer.echo(f"no channel matching {handle!r}", err=True)
+            raise typer.Exit(1)
+        channel.enabled = False
+        session.commit()
+        typer.echo(f"disabled {channel.name}")
+
+
+def _find_channel(session: Session, key: str) -> Channel | None:
+    needle = key.lstrip("@").lower()
+    for ch in session.scalars(select(Channel)):
+        if needle in (ch.youtube_channel_id.lower(), ch.name.lower().replace(" ", "")):
+            return ch
+        if needle == ch.name.lower():
+            return ch
+    return None
+
+
+@ingest_app.command("discover")
+def ingest_discover(
+    max_videos: int = typer.Option(50, help="Newest LONG videos to cover per channel"),
+    channel: str | None = typer.Option(None, help="Only this channel (name or id)"),
+) -> None:
+    """Find new videos on enabled channels (Shorts are skipped)."""
+    client = youtube_client()
+    with open_session() as session:
+        if channel:
+            found = _find_channel(session, channel)
+            channels = [found] if found else []
+        else:
+            channels = list(session.scalars(select(Channel).where(Channel.enabled)))
+        if not channels:
+            typer.echo("no matching enabled channels (use `raven channels add`)", err=True)
+            raise typer.Exit(1)
+        for ch in channels:
+            try:
+                r = discover_videos(session, client, ch, max_videos=max_videos)
+            except YouTubeApiError as exc:
+                typer.echo(f"{ch.name}: {exc}", err=True)
+                raise typer.Exit(1) from exc
+            typer.echo(
+                f"{ch.name}: new={r.new} existing={r.existing} "
+                f"skipped_short={r.skipped_short} scanned={r.scanned}"
+            )
+
+
+@ingest_app.command("transcripts")
+def ingest_transcripts(
+    limit: int | None = typer.Option(None, help="Max videos to try this run"),
+    retry_failed: bool = typer.Option(False, help="Also retry videos marked 'failed'"),
+    chapters: Annotated[
+        bool,
+        typer.Option(
+            "--chapters/--no-chapters",
+            help="Also fetch YouTube's chapters for videos whose description has none",
+        ),
+    ] = True,
+) -> None:
+    """Fetch captions for pending videos (run from a home connection)."""
+    logging.basicConfig(level=logging.WARNING)
+    with open_session() as session:
+        r = fetch_transcripts(
+            session,
+            YouTubeTranscriptApiSource(),
+            limit=limit,
+            retry_failed=retry_failed,
+            chapter_source=YtDlpChapterSource() if chapters else None,
+        )
+    typer.echo(f"fetched={r.fetched} unavailable={r.unavailable} failed={r.failed}")
+    if r.blocked:
+        typer.echo(
+            "\nYouTube is blocking requests from this IP address, so the run was stopped. "
+            "Remaining videos are still 'pending'. Retry later, or run this from a home "
+            "connection (cloud and VPN IPs are usually blocked).",
+            err=True,
+        )
+        raise typer.Exit(2)
+
+
+@ingest_app.command("chunk")
+def ingest_chunk(
+    chunker: str = typer.Option(..., help=f"One of: {', '.join(CHUNKER_NAMES)}"),
+    rechunk: bool = typer.Option(False, help="Replace existing chunks from this chunker"),
+) -> None:
+    """Clean transcripts and split them into chunks with the chosen strategy."""
+    check_chunker(chunker)
+    with open_session() as session:
+        embed = None
+        if chunker.startswith("semantic"):
+            from raven.embeddings import CachedEmbedder, OpenAIEmbedder, PostgresEmbeddingStore
+
+            # Cached: re-chunking or tuning only pays OpenAI for texts never embedded before.
+            embed = CachedEmbedder(OpenAIEmbedder(), PostgresEmbeddingStore(session))
+        r = chunk_videos(session, make_chunker(chunker, embed=embed), rechunk=rechunk)
+    typer.echo(f"chunked {r.videos} videos into {r.chunks} chunks ({chunker})")
+    if embed is not None:
+        typer.echo(f"embeddings: {embed.hits} from cache, {embed.misses} new (paid)")
+
+
+@ingest_app.command("chapters")
+def ingest_chapters(
+    video: Annotated[
+        list[str] | None, typer.Option(help="YouTube video id (repeatable; default: all videos)")
+    ] = None,
+    show: Annotated[bool, typer.Option(help="Also print each video's chapters")] = False,
+    fetch_missing: Annotated[
+        bool,
+        typer.Option(help="Ask YouTube (yt-dlp) for chapters of videos whose description has none"),
+    ] = False,
+    delay: Annotated[float, typer.Option(help="Seconds between YouTube requests")] = 2.0,
+) -> None:
+    """Set chapters (description first, then YouTube's) and tag every chunk with its topics."""
+    logging.basicConfig(level=logging.WARNING)
+    blocked = False
+    with open_session() as session:
+        query = select(Video).order_by(Video.id)
+        if video:
+            query = query.where(Video.youtube_video_id.in_(video))
+        ids = [v.id for v in session.scalars(query)]
+        if fetch_missing:
+            y = fetch_youtube_chapters(
+                session, YtDlpChapterSource(), delay_seconds=delay, video_ids=ids
+            )
+            blocked = y.blocked
+            typer.echo(
+                f"youtube: checked={y.checked} found={y.found} none={y.none} failed={y.failed}"
+            )
+        r = assign_chapters(session, video_ids=ids)
+        counts = dict(
+            session.execute(
+                select(Video.chapters_source, func.count())
+                .where(Video.id.in_(ids), Video.chapters_source.is_not(None))
+                .group_by(Video.chapters_source)
+            ).all()
+        )
+        if show:
+            for v in session.scalars(select(Video).where(Video.id.in_(ids)).order_by(Video.id)):
+                source = f"  [{v.chapters_source}]" if v.chapters_source else ""
+                typer.echo(f"{v.title}{source}")
+                for ch in v.chapters or []:
+                    typer.echo(f"  {format_timestamp(ch['start'])}  {ch['title']}")
+                if not v.chapters:
+                    typer.echo("  (no chapters)")
+    typer.echo(
+        f"videos={r.videos} with_chapters={r.with_chapters} chunks_tagged={r.chunks_tagged} "
+        f"(description={counts.get('description', 0)} youtube={counts.get('youtube', 0)})"
+    )
+    if blocked:
+        typer.echo(
+            "\nYouTube is blocking requests from this IP address, so the run was stopped. "
+            "Videos not asked yet stay as they are. Retry later, or run this from a home "
+            "connection (cloud and VPN IPs are usually blocked).",
+            err=True,
+        )
+        raise typer.Exit(2)
+
+
+@ingest_app.command("stats")
+def ingest_stats() -> None:
+    """Per channel: videos, transcript statuses, chunks per chunker, average chunk size."""
+    with open_session() as session:
+        for ch in session.scalars(select(Channel).order_by(Channel.id)):
+            statuses = dict(
+                session.execute(
+                    select(Video.transcript_status, func.count())
+                    .where(Video.channel_id == ch.id)
+                    .group_by(Video.transcript_status)
+                ).all()
+            )
+            typer.echo(f"{ch.name}: videos={sum(statuses.values())} {statuses}")
+            rows = session.execute(
+                select(
+                    TranscriptChunk.chunker,
+                    func.count(),
+                    func.avg(TranscriptChunk.token_count),
+                    func.avg(TranscriptChunk.end_seconds - TranscriptChunk.start_seconds),
+                )
+                .join(Video, Video.id == TranscriptChunk.video_id)
+                .where(Video.channel_id == ch.id)
+                .group_by(TranscriptChunk.chunker)
+                .order_by(TranscriptChunk.chunker)
+            ).all()
+            for name, n, avg_tok, avg_dur in rows:
+                tokens, seconds = avg_tok or 0, avg_dur or 0
+                typer.echo(
+                    f"    {name}: chunks={n} avg_tokens={tokens:.0f} avg_seconds={seconds:.0f}"
+                )
+
+
+@ingest_app.command("export-transcripts")
+def ingest_export(out_dir: Path) -> None:
+    """Write one JSON per video (same shape as tests/fixtures/transcripts) to study offline."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    count = 0
+    with open_session() as session:
+        rows = session.execute(
+            select(Video, Transcript, Channel.name)
+            .join(Transcript, Transcript.video_id == Video.id)
+            .join(Channel, Channel.id == Video.channel_id)
+        ).all()
+        for video, t, channel_name in rows:
+            video_id = video.youtube_video_id
+            payload = {
+                "video_id": video_id,
+                "language": t.language,
+                "is_generated": t.is_generated,
+                "segments": t.segments,
+                "title": video.title,
+                "channel": channel_name,
+                "published_at": video.published_at.isoformat(),
+                "duration_seconds": video.duration_seconds,
+                "description": video.description,
+            }
+            (out_dir / f"{video_id}.json").write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            count += 1
+    typer.echo(f"wrote {count} files to {out_dir}")
+
+
+@chunks_app.command("show")
+def chunks_show(
+    video_id: str = typer.Argument(..., help="YouTube video id"),
+    chunker: str = typer.Option(..., help=f"One of: {', '.join(CHUNKER_NAMES)}"),
+    limit: int = typer.Option(20, help="How many chunks to print"),
+) -> None:
+    """Print a video's chunks with timestamps and links, to eyeball chunk quality."""
+    with open_session() as session:
+        rows = session.scalars(
+            select(TranscriptChunk)
+            .join(Video, Video.id == TranscriptChunk.video_id)
+            .where(Video.youtube_video_id == video_id, TranscriptChunk.chunker == chunker)
+            .order_by(TranscriptChunk.chunk_index)
+            .limit(limit)
+        ).all()
+    if not rows:
+        typer.echo("no chunks found (run `raven ingest chunk`?)", err=True)
+        raise typer.Exit(1)
+    for c in rows:
+        span = f"{format_timestamp(c.start_seconds)}\u2013{format_timestamp(c.end_seconds)}"
+        typer.echo(f"[#{c.chunk_index}  {span}  {c.token_count} tok]  {c.text}")
+        typer.echo(f"    {youtube_timestamp_url(video_id, c.start_seconds)}\n")
+
+
+@bench_app.command("chunkers")
+def bench_chunkers(
+    questions: Annotated[Path, typer.Option(help="Golden questions (JSONL)")] = Path(
+        "bench/chunking_questions.jsonl"
+    ),
+    k: Annotated[int, typer.Option(help="Top-k chunks scored per question")] = 5,
+    budget: Annotated[int, typer.Option(help="Token budget for coverage@budget")] = 800,
+    candidates: Annotated[int, typer.Option(help="Nearest chunks fetched per question")] = 50,
+    chunker: Annotated[
+        list[str] | None,
+        typer.Option(help="Chunker to benchmark (repeatable; default: all with chunks)"),
+    ] = None,
+    out: Annotated[Path, typer.Option(help="Where to write the reports")] = Path("bench/results"),
+) -> None:
+    """Compare chunkers on the golden questions (embeds missing chunks; costs OpenAI credits)."""
+    from raven.bench.questions import QuestionFileError, load_questions
+    from raven.bench.runner import (
+        BenchmarkSetupError,
+        main_table,
+        run_chunker_benchmark,
+        write_report,
+    )
+    from raven.embeddings import CachedEmbedder, OpenAIEmbedder, PostgresEmbeddingStore
+
+    try:
+        loaded = load_questions(questions)
+    except (OSError, QuestionFileError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    if not loaded:
+        typer.echo(f"no questions in {questions}", err=True)
+        raise typer.Exit(1)
+    with open_session() as session:
+        if chunker:
+            names = [check_chunker(c) for c in chunker]
+        else:
+            names = list(
+                session.scalars(select(TranscriptChunk.chunker).distinct().order_by("chunker"))
+            )
+        if not names:
+            typer.echo("no chunks in the database (run `raven ingest chunk`)", err=True)
+            raise typer.Exit(1)
+        embed = CachedEmbedder(OpenAIEmbedder(), PostgresEmbeddingStore(session))
+        try:
+            result = run_chunker_benchmark(
+                session, loaded, names, embed, k=k, token_budget=budget, candidates=candidates
+            )
+        except BenchmarkSetupError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+    md_path, json_path = write_report(result, out)
+    typer.echo(main_table(result))
+    typer.echo(f"\nreport: {md_path}\njson:   {json_path}")
+    typer.echo(f"embeddings: {embed.hits} from cache, {embed.misses} new (paid)")
 
 
 if __name__ == "__main__":

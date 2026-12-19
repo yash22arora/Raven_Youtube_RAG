@@ -1,0 +1,7 @@
+{
+  "kind": "youtube#videoListResponse",
+  "items": [
+    {"id": "vidAAA00001", "contentDetails": {"duration": "PT12M5S"}},
+    {"id": "vidBBB00002", "contentDetails": {"duration": "PT45S"}}
+  ]
+}
