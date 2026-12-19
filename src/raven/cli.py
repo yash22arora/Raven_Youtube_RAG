@@ -16,8 +16,16 @@ from raven.citations import format_timestamp, youtube_timestamp_url
 from raven.config import get_settings
 from raven.db import get_engine
 from raven.ingest.chunking.registry import CHUNKER_NAMES, make_chunker
-from raven.ingest.pipeline import add_channel, chunk_videos, discover_videos, fetch_transcripts
+from raven.ingest.pipeline import (
+    add_channel,
+    assign_chapters,
+    chunk_videos,
+    discover_videos,
+    fetch_transcripts,
+    fetch_youtube_chapters,
+)
 from raven.models import Channel, Transcript, TranscriptChunk, Video
+from raven.youtube.chapters import YtDlpChapterSource
 from raven.youtube.data_api import ChannelNotFound, YouTubeApiError, YouTubeDataClient
 from raven.youtube.transcripts import YouTubeTranscriptApiSource
 
@@ -163,12 +171,23 @@ def ingest_discover(
 def ingest_transcripts(
     limit: int | None = typer.Option(None, help="Max videos to try this run"),
     retry_failed: bool = typer.Option(False, help="Also retry videos marked 'failed'"),
+    chapters: Annotated[
+        bool,
+        typer.Option(
+            "--chapters/--no-chapters",
+            help="Also fetch YouTube's chapters for videos whose description has none",
+        ),
+    ] = True,
 ) -> None:
     """Fetch captions for pending videos (run from a home connection)."""
     logging.basicConfig(level=logging.WARNING)
     with open_session() as session:
         r = fetch_transcripts(
-            session, YouTubeTranscriptApiSource(), limit=limit, retry_failed=retry_failed
+            session,
+            YouTubeTranscriptApiSource(),
+            limit=limit,
+            retry_failed=retry_failed,
+            chapter_source=YtDlpChapterSource() if chapters else None,
         )
     typer.echo(f"fetched={r.fetched} unavailable={r.unavailable} failed={r.failed}")
     if r.blocked:
@@ -199,6 +218,64 @@ def ingest_chunk(
     typer.echo(f"chunked {r.videos} videos into {r.chunks} chunks ({chunker})")
     if embed is not None:
         typer.echo(f"embeddings: {embed.hits} from cache, {embed.misses} new (paid)")
+
+
+@ingest_app.command("chapters")
+def ingest_chapters(
+    video: Annotated[
+        list[str] | None, typer.Option(help="YouTube video id (repeatable; default: all videos)")
+    ] = None,
+    show: Annotated[bool, typer.Option(help="Also print each video's chapters")] = False,
+    fetch_missing: Annotated[
+        bool,
+        typer.Option(help="Ask YouTube (yt-dlp) for chapters of videos whose description has none"),
+    ] = False,
+    delay: Annotated[float, typer.Option(help="Seconds between YouTube requests")] = 2.0,
+) -> None:
+    """Set chapters (description first, then YouTube's) and tag every chunk with its topics."""
+    logging.basicConfig(level=logging.WARNING)
+    blocked = False
+    with open_session() as session:
+        query = select(Video).order_by(Video.id)
+        if video:
+            query = query.where(Video.youtube_video_id.in_(video))
+        ids = [v.id for v in session.scalars(query)]
+        if fetch_missing:
+            y = fetch_youtube_chapters(
+                session, YtDlpChapterSource(), delay_seconds=delay, video_ids=ids
+            )
+            blocked = y.blocked
+            typer.echo(
+                f"youtube: checked={y.checked} found={y.found} none={y.none} failed={y.failed}"
+            )
+        r = assign_chapters(session, video_ids=ids)
+        counts = dict(
+            session.execute(
+                select(Video.chapters_source, func.count())
+                .where(Video.id.in_(ids), Video.chapters_source.is_not(None))
+                .group_by(Video.chapters_source)
+            ).all()
+        )
+        if show:
+            for v in session.scalars(select(Video).where(Video.id.in_(ids)).order_by(Video.id)):
+                source = f"  [{v.chapters_source}]" if v.chapters_source else ""
+                typer.echo(f"{v.title}{source}")
+                for ch in v.chapters or []:
+                    typer.echo(f"  {format_timestamp(ch['start'])}  {ch['title']}")
+                if not v.chapters:
+                    typer.echo("  (no chapters)")
+    typer.echo(
+        f"videos={r.videos} with_chapters={r.with_chapters} chunks_tagged={r.chunks_tagged} "
+        f"(description={counts.get('description', 0)} youtube={counts.get('youtube', 0)})"
+    )
+    if blocked:
+        typer.echo(
+            "\nYouTube is blocking requests from this IP address, so the run was stopped. "
+            "Videos not asked yet stay as they are. Retry later, or run this from a home "
+            "connection (cloud and VPN IPs are usually blocked).",
+            err=True,
+        )
+        raise typer.Exit(2)
 
 
 @ingest_app.command("stats")
@@ -255,6 +332,7 @@ def ingest_export(out_dir: Path) -> None:
                 "channel": channel_name,
                 "published_at": video.published_at.isoformat(),
                 "duration_seconds": video.duration_seconds,
+                "description": video.description,
             }
             (out_dir / f"{video_id}.json").write_text(
                 json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"

@@ -16,10 +16,12 @@ from dataclasses import dataclass
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from raven.ingest.chapters import Chapter, parse_chapters, topics_for_span
 from raven.ingest.chunking import Chunker
 from raven.ingest.clean import clean_segments
 from raven.ingest.types import Segment
 from raven.models import Channel, Transcript, TranscriptChunk, Video
+from raven.youtube.chapters import ChapterFetchError, ChapterSource
 from raven.youtube.data_api import YouTubeDataClient
 from raven.youtube.transcripts import (
     TranscriptBlocked,
@@ -49,9 +51,25 @@ class FetchReport:
 
 
 @dataclass
+class YouTubeChapterReport:
+    checked: int = 0  # videos we asked YouTube about
+    found: int = 0
+    none: int = 0  # YouTube has no chapters for it either
+    failed: int = 0  # left NULL, retried next run
+    blocked: bool = False
+
+
+@dataclass
 class ChunkReport:
     videos: int = 0
     chunks: int = 0
+
+
+@dataclass
+class ChapterReport:
+    videos: int = 0
+    with_chapters: int = 0
+    chunks_tagged: int = 0  # chunks that got at least one topic
 
 
 def add_channel(session: Session, client: YouTubeDataClient, handle_or_id: str) -> Channel:
@@ -139,12 +157,17 @@ def fetch_transcripts(
     retry_failed: bool = False,
     sleep: Callable[[float], None] = time.sleep,
     delay_seconds: float = 1.0,
+    chapter_source: ChapterSource | None = None,
 ) -> FetchReport:
     """Fetch captions for pending videos, newest first, one commit per video.
 
     unavailable -> status 'unavailable' (final); any other error -> 'failed' (retry with
     retry_failed); TranscriptBlocked -> stop at once and leave the video 'pending', because
     every following request would be refused too.
+
+    With `chapter_source`, a video whose transcript was stored and whose description has no
+    chapters also gets YouTube's chapters. A block there keeps the transcript and stops the run;
+    any other chapter error never fails the transcript.
     """
     statuses = ["pending", "failed"] if retry_failed else ["pending"]
     query = (
@@ -176,6 +199,89 @@ def fetch_transcripts(
         else:
             _store_transcript(session, video, fetched)
             report.fetched += 1
+            if chapter_source is not None and _needs_youtube_chapters(video):
+                session.commit()  # the transcript is safe whatever happens to the chapters
+                if delay_seconds > 0:
+                    sleep(delay_seconds)  # two requests per video: keep them apart too
+                try:
+                    _fetch_youtube_chapters(video, chapter_source, YouTubeChapterReport())
+                except TranscriptBlocked as exc:
+                    log.warning("blocked by YouTube on %s: %s", video.youtube_video_id, exc)
+                    report.blocked = True
+                    return report
+        session.commit()
+    return report
+
+
+def _needs_youtube_chapters(video: Video) -> bool:
+    """Has a duration, YouTube not asked yet, and no chapter list in the description."""
+    return (
+        video.duration_seconds is not None
+        and video.chapters_source is None
+        and not parse_chapters(video.description, video.duration_seconds)
+    )
+
+
+def _fetch_youtube_chapters(
+    video: Video, source: ChapterSource, report: YouTubeChapterReport
+) -> None:
+    """Ask `source` for one video and store the answer on the row (the caller commits).
+
+    Raises TranscriptBlocked; every other error is logged and counted, and the video stays NULL.
+    """
+    assert video.duration_seconds is not None
+    report.checked += 1
+    try:
+        chapters = source.fetch(video.youtube_video_id, video.duration_seconds)
+    except TranscriptBlocked:
+        report.checked -= 1  # the request was refused, not answered
+        raise
+    except ChapterFetchError as exc:
+        log.warning("no chapter answer for %s: %s", video.youtube_video_id, exc)
+        report.failed += 1
+    except Exception:
+        log.exception("failed to fetch YouTube chapters for %s", video.youtube_video_id)
+        report.failed += 1
+    else:
+        video.chapters = [c.to_dict() for c in chapters]
+        video.chapters_source = "youtube" if chapters else "none"
+        if chapters:
+            report.found += 1
+        else:
+            report.none += 1
+
+
+def fetch_youtube_chapters(
+    session: Session,
+    source: ChapterSource,
+    sleep: Callable[[float], None] = time.sleep,
+    delay_seconds: float = 1.0,
+    video_ids: Sequence[int] | None = None,
+) -> YouTubeChapterReport:
+    """Ask YouTube (through `source`) for chapters of videos whose description has none.
+
+    Only videos with a duration, `chapters_source` NULL and no chapter list in the description
+    are asked, so a video answered once ('youtube' or 'none') is never asked again. A failure
+    leaves the video NULL to be retried; TranscriptBlocked stops the run. One commit per video.
+    `video_ids` are database ids (videos.id), not YouTube ids.
+    """
+    query = select(Video).where(Video.chapters_source.is_(None)).order_by(Video.id)
+    if video_ids is not None:
+        query = query.where(Video.id.in_(video_ids))
+    report = YouTubeChapterReport()
+    requests = 0
+    for video in list(session.scalars(query)):
+        if not _needs_youtube_chapters(video):
+            continue
+        if requests > 0 and delay_seconds > 0:
+            sleep(delay_seconds)
+        requests += 1
+        try:
+            _fetch_youtube_chapters(video, source, report)
+        except TranscriptBlocked as exc:
+            log.warning("blocked by YouTube on %s: %s", video.youtube_video_id, exc)
+            report.blocked = True
+            return report
         session.commit()
     return report
 
@@ -239,6 +345,7 @@ def chunk_videos(
             Segment(s["text"], float(s["start"]), float(s["duration"])) for s in transcript.segments
         ]
         chunks = chunker.chunk(clean(raw))
+        chapters = [Chapter.from_dict(d) for d in video.chapters] if video.chapters else []
         session.execute(
             delete(TranscriptChunk).where(
                 TranscriptChunk.video_id == video.id, TranscriptChunk.chunker == chunker.name
@@ -253,10 +360,52 @@ def chunk_videos(
                 start_seconds=c.start_seconds,
                 end_seconds=c.end_seconds,
                 token_count=c.token_count,
+                topics=topics_for_span(chapters, c.start_seconds, c.end_seconds)
+                if chapters
+                else [],
             )
             for c in chunks
         )
         session.commit()
         report.videos += 1
         report.chunks += len(chunks)
+    return report
+
+
+def assign_chapters(session: Session, video_ids: Sequence[int] | None = None) -> ChapterReport:
+    """Set each video's chapters and tag all of its chunks, one commit per video.
+
+    Priority: chapters in the description ('description'); else, if YouTube's chapters were
+    fetched earlier ('youtube'), those are kept; else none. Works on every chunker's chunks, so
+    run it after chunking or before: `chunk_videos` also tags new chunks from the stored
+    chapters. Videos without a duration are skipped (their `chapters` stays NULL, because the
+    last chapter needs the duration to end). Re-running replaces the old chapters and topics, so
+    a changed description is picked up.
+    `video_ids` are database ids (videos.id), not YouTube ids.
+    """
+    query = select(Video).order_by(Video.id)
+    if video_ids is not None:
+        query = query.where(Video.id.in_(video_ids))
+    report = ChapterReport()
+    for video in list(session.scalars(query)):
+        if video.duration_seconds is None:
+            continue
+        chapters = parse_chapters(video.description, video.duration_seconds)
+        if chapters:
+            video.chapters = [c.to_dict() for c in chapters]
+            video.chapters_source = "description"
+        elif video.chapters_source == "youtube":
+            chapters = [Chapter.from_dict(d) for d in video.chapters or []]
+        else:
+            video.chapters = []
+            if video.chapters_source == "description":
+                video.chapters_source = None  # the list was removed: ask YouTube next time
+        for chunk in session.scalars(
+            select(TranscriptChunk).where(TranscriptChunk.video_id == video.id)
+        ):
+            chunk.topics = topics_for_span(chapters, chunk.start_seconds, chunk.end_seconds)
+            report.chunks_tagged += bool(chunk.topics)
+        session.commit()
+        report.videos += 1
+        report.with_chapters += bool(chapters)
     return report

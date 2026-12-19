@@ -744,3 +744,120 @@ loop over `CHUNKER_NAMES`. No database surgery needed.
 
 You will not get an "obviously best" answer from 40 questions, and that is fine. Writing down
 what you saw and why you picked the winner is the part employers care about.
+
+## 7. Chapters as chunk topics   (file: `src/raven/ingest/chapters.py`)
+
+**What it does.** Reads the chapter list a creator puts in the video description, stores it per
+video, and gives every chunk the title of the chapter(s) it falls in. `0:00 Intro`,
+`12:30 Is NVIDIA a buy?` becomes the topic `"Is NVIDIA a buy?"` on every chunk from 12:30 on.
+
+**Why it matters.** These are free, human-written topic labels with exact times. They will power
+three things later: filters at retrieval time ("only chunks about NVIDIA"), a heading on answer
+cards ("from the chapter *Is NVIDIA a buy?*"), and a quick way to eyeball whether a chunk is
+about what you think. They can also mark sponsor segments ("Sponsor", "Ad"), which we need to
+drop before Phase 2 goes live. No LLM and no YouTube call: the descriptions are already in the
+database.
+
+**Your TODOs** (the rules are at the top of the file, each with tests):
+
+1. `parse_timestamp(text)`: rule T1.
+2. `parse_chapters(description, duration_seconds)`: rules L1-L3 (which lines are chapter lines)
+   and C1-C4 (which run of them is the chapter list, and when it is valid).
+3. `topics_for_span(chapters, start, end)`: rules S1-S3.
+
+Sonnet has done the rest: migration `0003` (`videos.chapters`, `transcript_chunks.topics`), the
+`assign_chapters` pipeline step, new chunks getting topics, and `raven ingest chapters`.
+
+### Python you'll need
+
+- **`re.fullmatch(pattern, text)`** matches only if the WHOLE string fits. `re.match` checks the
+  start only, so `re.match(r"\d+:\d\d", "1:30pm")` matches but `fullmatch` does not. Use
+  `fullmatch` for T1.
+- **Optional groups.** In `(?:(\d{1,2}):)?(\d+):([0-5]\d)` the hours part may be missing; its group
+  is then `None`. `m.groups()` returns all groups as a tuple. `[0-5]\d` is "00 to 59".
+  T1 has one catch: with hours, minutes must be two digits and under 60, but without hours,
+  minutes can be anything. Two alternatives joined with `|`, or checking the groups afterwards,
+  both work.
+- **`re.findall(pattern, line)`** returns every match. That is how you count timestamps in a line
+  (L1: exactly one). To find timestamp-looking tokens anywhere, `\d+(?::\d+){1,2}` with
+  `(?<![\d:])` before and `(?![\d:])` after is safe: those are *lookarounds*, "not preceded by /
+  not followed by a digit or colon", so `12:30` inside `112:305` isn't half-matched.
+- **`str.strip(chars)` / `lstrip(chars)`** remove any of the given *characters* from the ends, in
+  any order: `"- Intro -".strip("- ")` is `"Intro"`. Exactly what L2 and L3 need.
+- **`str.splitlines()`** splits on any line ending (`\n`, `\r\n`), which descriptions mix.
+
+### Worked example
+
+```
+Join my community: https://example.com
+
+4:20 my favourite bit            <- one timestamp, at the start: a chapter line, but time != 0
+                                    and the list hasn't started (C1): ignored
+Timestamps                       <- not a chapter line: skipped
+0:00 Intro                       <- time 0: the list starts here
+1:45 - NVIDIA earnings           <- 105 > 0: keep, title "NVIDIA earnings" (" - " trimmed, L3)
+Watch 9:00 for the chart         <- timestamp in the middle: not a chapter line (L1), skipped
+12:30 | Is it a buy?             <- 750 > 105: keep
+(20:00) Q&A                      <- bracketed (L2), 1200 > 750: keep
+0:00 परिचय                       <- 0 is not > 1200: the list stops here (C2)
+```
+
+With `duration_seconds = 1500`:
+
+```
+starts  = [0, 105, 750, 1200]
+ends    = [105, 750, 1200, 1500]          (next start; the last one ends at the duration, C3)
+lengths = [105, 645, 450, 300]            (all >= 10 s and 4 >= 3 chapters, so valid, C4)
+```
+
+Then `topics_for_span(chapters, 740, 790)`: it overlaps "NVIDIA earnings" by 10 s (740 to 750)
+and "Is it a buy?" by 40 s (750 to 790), so the answer is `["Is it a buy?", "NVIDIA earnings"]`,
+most-overlapped first (S2). For `(748, 790)` the NVIDIA overlap is only 2 s < 3 s, so it's just
+`["Is it a buy?"]` (S1).
+
+### Edge cases (each has a test)
+
+- `None` or empty description -> `[]`.
+- A list that never starts at `0:00`, or has fewer than 3 chapters, or has any chapter under
+  10 s (the last one included), or starts after the video ends -> `[]`, not a partial list.
+  YouTube wouldn't show those chapters either.
+- `1:00 - 2:00 Intro` has two timestamps -> not a chapter line.
+- `1:00 -` has no title once the separators are trimmed -> not a chapter line.
+- A chunk shorter than 3 s counts for a chapter it sits fully inside (S1's "or the whole chunk").
+- Two chapters called "Q&A" -> the title appears once in a chunk's topics (S3).
+
+**Tests.** `tests/unit/ingest/test_chapters.py` (pure functions, no database). Once they pass,
+`tests/integration/test_chapters_pipeline.py` should pass too, because it runs your functions
+through the real pipeline.
+
+### Running it on your data
+
+```bash
+uv run alembic upgrade head                 # adds the two columns
+uv run raven ingest chapters --show         # parses every description, tags every chunk
+```
+
+`--show` prints each video's chapters so you can check them against the video on YouTube.
+Videos without a chapter list get no topics; an LLM topic label can fill that gap later.
+
+### When the description has no chapters
+
+Many videos show chapters on YouTube that are not in the description: YouTube makes them
+automatically. They only exist on the watch page, so `src/raven/youtube/chapters.py` asks yt-dlp
+to read that page (metadata only, no download) and takes `info["chapters"]`. The priority per
+video is: the description's list, then YouTube's chapters, and later maybe LLM topics.
+
+It costs one request per video and has the same IP-block risk as transcripts, so it follows the
+same rule: a bot check or rate limit (`TranscriptBlocked`) stops the whole run, and there is a
+delay between requests (`--delay`, 2 s by default). `raven ingest transcripts` does it right
+after each transcript (`--no-chapters` turns it off); for videos you already have, run:
+
+```bash
+uv run alembic upgrade head                           # adds videos.chapters_source
+uv run raven ingest chapters --fetch-missing --show   # from a home connection
+```
+
+`videos.chapters_source` remembers the answer: `description`, `youtube`, `none` (YouTube has
+none either, never asked again) or NULL (not asked yet, or the request failed and will be
+retried). The rules for turning yt-dlp's list into chapters (Y1-Y5) are in the module docstring
+and tested in `tests/unit/youtube/test_chapter_source.py`.

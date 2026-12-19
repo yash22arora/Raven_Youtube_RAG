@@ -32,7 +32,8 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
+from sqlalchemy import text as sql_text  # `text` is a column name inside TranscriptChunk
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from raven.config import EMBEDDING_DIM
@@ -76,6 +77,12 @@ class Video(Base):
     published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     duration_seconds: Mapped[int | None] = mapped_column(Integer)
     transcript_status: Mapped[str] = mapped_column(String(16), server_default="pending")
+    # [{"start": 0.0, "end": 60.0, "title": "Intro"}, ...] parsed from the description.
+    # NULL = not parsed yet; [] = parsed, no valid chapter list.
+    chapters: Mapped[list[dict] | None] = mapped_column(JSONB)
+    # Where the chapters came from: 'description', 'youtube' (yt-dlp), 'none' (YouTube was asked
+    # and has none) or NULL (YouTube not asked yet).
+    chapters_source: Mapped[str | None] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     channel: Mapped[Channel] = relationship(back_populates="videos")
@@ -102,6 +109,7 @@ class TranscriptChunk(Base):
         CheckConstraint("end_seconds >= start_seconds", name="ck_chunks_time_order"),
         CheckConstraint("start_seconds >= 0", name="ck_chunks_start_nonneg"),
         Index("ix_chunks_text_search", "text_search", postgresql_using="gin"),
+        Index("ix_transcript_chunks_topics", "topics", postgresql_using="gin"),
         Index(
             "ix_chunks_embedding_hnsw",
             "embedding",
@@ -119,6 +127,8 @@ class TranscriptChunk(Base):
     end_seconds: Mapped[float] = mapped_column(Float)
     token_count: Mapped[int | None] = mapped_column(Integer)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
+    # Titles of the YouTube chapters this chunk overlaps, most-overlapped first ([] = none).
+    topics: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=sql_text("'{}'"))
     # 'simple' config = lowercase + split, no English stemming. Chosen because the corpus is
     # English + Hinglish: English stemming would mangle romanised Hindi words.
     text_search: Mapped[str] = mapped_column(

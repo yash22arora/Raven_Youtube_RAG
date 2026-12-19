@@ -57,11 +57,27 @@ replaced with fakes or recorded fixtures in tests.
 | **Transcript language order**: manual EN, auto EN, manual HI, auto HI. No translation | Provisional. Keeps the creator's own words. Hindi auto-captions are used as they are (Devanagari) and left to the multilingual embedding model; see the open question below before trusting keyword search on them. |
 | **`TranscriptBlocked` stops the whole run** and leaves videos `pending` | A block (IP ban, rate limit, PO token) is not the video's fault; marking videos failed would poison the data. Re-run later or from a home connection. |
 | **Commit per video** (fetch and chunk) | Partial progress survives a block, a crash or Ctrl-C. All stages are idempotent. |
-| **YouTube chapters as chunk topics** | Many creators list chapters in the description (`12:30 NVIDIA valuation`). Parse them (no LLM, no re-fetch: descriptions are already stored), store them per video, and give each chunk the chapter(s) its time range overlaps. Free, creator-written topic labels for retrieval filters, answer cards and eyeballing chunks. Videos without chapters get no topic (an LLM topic label can come later). Needs a migration. |
+| **YouTube chapters as chunk topics** | Creator-written, timestamped topic labels for free: topic filters at retrieval time, chapter headings on answer cards, a topic layer for the conversation-aware direction below. Stored per video (`videos.chapters`) and on every chunk (`transcript_chunks.topics`, GIN-indexed). Videos without chapters get no topic. |
+| **Chapter sources, in order: description, then YouTube's own chapters (yt-dlp), then LLM topics (parked)** | Many videos (Nikhil Kamath's especially) show YouTube's *automatic* chapters, which are not in the description and not in the Data API. yt-dlp reads them from the watch page: one request per video, during `ingest transcripts` or `ingest chapters --fetch-missing`, with the same stop-on-block rule. `videos.chapters_source` records where they came from. LLM-generated topics only if real gaps remain at the end. |
+| **`pause_v1` is the default chunker** | Chunking benchmark, golden set v2 (`docs/experiments/chunking.md`, Exp 2): best recall@5 and coverage@800; beats both semantic chunkers with bootstrap intervals clear of zero; ties `time_window_v1` on coverage@800 but with no overlap duplication and natural boundaries. `time_window_v1` stays as the baseline. |
 | **Discovery pages past Shorts** (`max_videos` = newest *long* videos; `max_scan` = 500 uploads) | Nikhil Kamath's 10 newest uploads were all Shorts, so "newest 10 uploads" found nothing. Discovery now reads the uploads playlist page by page until it has enough long videos, capped so a Shorts-only channel can't page forever. |
 | **`semantic_v2`** (95th percentile) next to `semantic_v1` (90th) | On the first real ingestion v1 made 2-2.4x more chunks than the other chunkers (~80 tokens, ~20 s each): the percentile rule cuts at the top 10% of meaning jumps even inside one topic. v2 cuts at the top 5% only. Both stay, so the benchmark decides. |
 | **Embedding cache** (`embedding_cache`, key = model + sha256 of the exact text) | Every text sent to OpenAI is stored with its vector, so re-chunking, tuning and re-running the benchmark only pay for texts never seen before. Keyed by model because vectors from different models aren't comparable. Committed together with the chunks that used it. |
 | Stances: bullish, bearish, neutral, conditional, uncertain | Ambiguous statements shouldn't be forced into bull/bear (per the brief). |
+
+## Direction: conversation-aware RAG (proposal, 19 Dec 2026, to agree before Phase 2)
+
+Source: `docs/ideas/conversation_aware_RAG.md`. The aim is answers attributed to a **person and a moment**: who said it, what exactly, when, in what exchange, and whether others agreed. What we have and what it maps to:
+
+| Idea-doc piece | Where Raven stands | Proposed next step |
+|---|---|---|
+| Topic-based navigation and `topic` filters | Chapters on every chunk (this phase) | Use `topics` as a retrieval filter and on answer cards (Phase 2) |
+| Timestamp-exact citations | Done: chunk times come from caption segments | Keep; add citation precision to the eval set |
+| BM25 + vector, benchmarked separately | `tsvector` column exists; benchmark harness exists | Phase 2: benchmark BM25, dense and hybrid with the golden set |
+| Speaker diarization and identity mapping | Not started; captions have no speakers | yt-dlp audio for podcast-style videos, WhisperX + pyannote, manual speaker mapping first, three attribution states (verified / probable / unknown) |
+| Conversation-aware chunks (question + answer, claim + counterclaim) | Pause chunker keeps exchanges whole better than the others | Needs speaker turns; a turn-aware chunker becomes a new entry in the chunking benchmark |
+| Claims, stances, agreement | Phase 4 (`chunk_claims` table exists) | Extend claims with speaker + relation (agrees / challenges) |
+| Opinion over time, cross-episode | `published_at` on every chunk | Per-speaker claim timeline once claims carry speakers |
 
 ## Open questions for Phase 1
 

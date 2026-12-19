@@ -37,6 +37,20 @@ uv run raven chunks show VIDEO_ID --chunker time_window_v1
 uv run raven ingest export-transcripts data/raw
 ```
 
+### Chapters
+
+Creators' chapter lists (`12:30 NVIDIA valuation`) in the video descriptions become chunk topics.
+No YouTube calls: the descriptions are already stored. Needs the `0003` and `0004` migrations.
+Videos whose description has no list but that show chapters on YouTube (its automatic chapters)
+are read with yt-dlp, one request per video; `ingest transcripts` does it as it goes, or run
+`--fetch-missing` later. It stops on a block, like transcripts.
+
+```bash
+uv run alembic upgrade head
+uv run raven ingest chapters --show      # all videos; or --video VIDEO_ID (repeatable)
+uv run raven ingest chapters --fetch-missing --show   # also ask YouTube for the missing ones
+```
+
 ## Chunking benchmark
 
 Compares chunkers on the same golden questions. Each question's answer is a time range in a

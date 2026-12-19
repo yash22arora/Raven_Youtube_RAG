@@ -13,6 +13,7 @@ COMMANDS = [
     ["ingest", "discover"],
     ["ingest", "transcripts"],
     ["ingest", "chunk"],
+    ["ingest", "chapters"],
     ["ingest", "stats"],
     ["ingest", "export-transcripts"],
     ["chunks"],

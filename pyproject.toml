@@ -18,6 +18,7 @@ dependencies = [
     "typer>=0.15",
     "uvicorn[standard]>=0.32",
     "youtube-transcript-api>=1.2",
+    "yt-dlp>=2026.12.12",
 ]
 
 [project.scripts]
