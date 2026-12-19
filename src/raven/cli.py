@@ -27,7 +27,9 @@ ingest_app = typer.Typer(help="Phase 1: discover, fetch, chunk", no_args_is_help
 chunks_app = typer.Typer(help="Inspect chunks", no_args_is_help=True)
 app.add_typer(channels_app, name="channels")
 app.add_typer(ingest_app, name="ingest")
+bench_app = typer.Typer(help="Benchmarks", no_args_is_help=True)
 app.add_typer(chunks_app, name="chunks")
+app.add_typer(bench_app, name="bench")
 
 
 @contextmanager
@@ -238,16 +240,21 @@ def ingest_export(out_dir: Path) -> None:
     count = 0
     with open_session() as session:
         rows = session.execute(
-            select(Video.youtube_video_id, Transcript).join(
-                Transcript, Transcript.video_id == Video.id
-            )
+            select(Video, Transcript, Channel.name)
+            .join(Transcript, Transcript.video_id == Video.id)
+            .join(Channel, Channel.id == Video.channel_id)
         ).all()
-        for video_id, t in rows:
+        for video, t, channel_name in rows:
+            video_id = video.youtube_video_id
             payload = {
                 "video_id": video_id,
                 "language": t.language,
                 "is_generated": t.is_generated,
                 "segments": t.segments,
+                "title": video.title,
+                "channel": channel_name,
+                "published_at": video.published_at.isoformat(),
+                "duration_seconds": video.duration_seconds,
             }
             (out_dir / f"{video_id}.json").write_text(
                 json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -278,6 +285,62 @@ def chunks_show(
         span = f"{format_timestamp(c.start_seconds)}\u2013{format_timestamp(c.end_seconds)}"
         typer.echo(f"[#{c.chunk_index}  {span}  {c.token_count} tok]  {c.text}")
         typer.echo(f"    {youtube_timestamp_url(video_id, c.start_seconds)}\n")
+
+
+@bench_app.command("chunkers")
+def bench_chunkers(
+    questions: Annotated[Path, typer.Option(help="Golden questions (JSONL)")] = Path(
+        "bench/chunking_questions.jsonl"
+    ),
+    k: Annotated[int, typer.Option(help="Top-k chunks scored per question")] = 5,
+    budget: Annotated[int, typer.Option(help="Token budget for coverage@budget")] = 800,
+    candidates: Annotated[int, typer.Option(help="Nearest chunks fetched per question")] = 50,
+    chunker: Annotated[
+        list[str] | None,
+        typer.Option(help="Chunker to benchmark (repeatable; default: all with chunks)"),
+    ] = None,
+    out: Annotated[Path, typer.Option(help="Where to write the reports")] = Path("bench/results"),
+) -> None:
+    """Compare chunkers on the golden questions (embeds missing chunks; costs OpenAI credits)."""
+    from raven.bench.questions import QuestionFileError, load_questions
+    from raven.bench.runner import (
+        BenchmarkSetupError,
+        main_table,
+        run_chunker_benchmark,
+        write_report,
+    )
+    from raven.embeddings import CachedEmbedder, OpenAIEmbedder, PostgresEmbeddingStore
+
+    try:
+        loaded = load_questions(questions)
+    except (OSError, QuestionFileError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    if not loaded:
+        typer.echo(f"no questions in {questions}", err=True)
+        raise typer.Exit(1)
+    with open_session() as session:
+        if chunker:
+            names = [check_chunker(c) for c in chunker]
+        else:
+            names = list(
+                session.scalars(select(TranscriptChunk.chunker).distinct().order_by("chunker"))
+            )
+        if not names:
+            typer.echo("no chunks in the database (run `raven ingest chunk`)", err=True)
+            raise typer.Exit(1)
+        embed = CachedEmbedder(OpenAIEmbedder(), PostgresEmbeddingStore(session))
+        try:
+            result = run_chunker_benchmark(
+                session, loaded, names, embed, k=k, token_budget=budget, candidates=candidates
+            )
+        except BenchmarkSetupError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+    md_path, json_path = write_report(result, out)
+    typer.echo(main_table(result))
+    typer.echo(f"\nreport: {md_path}\njson:   {json_path}")
+    typer.echo(f"embeddings: {embed.hits} from cache, {embed.misses} new (paid)")
 
 
 if __name__ == "__main__":

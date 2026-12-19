@@ -17,6 +17,8 @@ COMMANDS = [
     ["ingest", "export-transcripts"],
     ["chunks"],
     ["chunks", "show"],
+    ["bench"],
+    ["bench", "chunkers"],
 ]
 
 

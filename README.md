@@ -37,6 +37,20 @@ uv run raven chunks show VIDEO_ID --chunker time_window_v1
 uv run raven ingest export-transcripts data/raw
 ```
 
+## Chunking benchmark
+
+Compares chunkers on the same golden questions. Each question's answer is a time range in a
+video, so a chunk counts as relevant when it covers part of that range, whatever chunker made it.
+Reported: hit@k and MRR (best case), recall@k and MAP@k (every relevant chunk), coverage of the
+answer, and coverage@budget (same token budget per chunker, the fair comparison).
+
+```bash
+# add questions to bench/chunking_questions.jsonl (format: src/raven/bench/questions.py)
+uv run raven bench chunkers [--k 5] [--budget 800] [--chunker semantic_v2 ...]
+```
+
+Missing chunk embeddings are generated (and cached) on the way; reports go to `bench/results/`.
+
 ## Layout
 
 ```

@@ -1,0 +1,183 @@
+"""Chunker benchmark runner against real Postgres with a keyword-based fake embedder."""
+
+import pytest
+
+from raven.bench.metrics import GoldSpan
+from raven.bench.questions import BenchQuestion
+from raven.bench.runner import (
+    BenchmarkSetupError,
+    embed_missing_chunks,
+    render_markdown,
+    retrieve,
+    run_chunker_benchmark,
+    write_report,
+)
+from raven.config import EMBEDDING_DIM
+from tests.factories import make_channel, make_chunk, make_video
+
+pytestmark = pytest.mark.integration
+
+KEYWORDS = ["nvidia", "gold", "bonds", "tesla"]
+
+
+class KeywordEmbedder:
+    """One-hot by keyword (first keyword found), padded to the column's 1536 dims."""
+
+    model = "fake-keywords"
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    def __call__(self, texts: list[str]) -> list[list[float]]:
+        self.calls.append(list(texts))
+        out = []
+        for t in texts:
+            vec = [0.0] * EMBEDDING_DIM
+            for i, kw in enumerate(KEYWORDS):
+                if kw in t.lower():
+                    vec[i] = 1.0
+                    break
+            else:
+                vec[len(KEYWORDS)] = 1.0
+            out.append(vec)
+        return out
+
+
+def _chunk_calls(embedder: KeywordEmbedder) -> int:
+    return len(embedder.calls)
+
+
+def test_embedding_fills_nulls_and_second_run_is_free(db_session):
+    video = make_video(db_session, make_channel(db_session))
+    make_chunk(db_session, video, text="nvidia is great", chunker="a")
+    make_chunk(db_session, video, text="gold rally", chunk_index=1, start=30, end=60, chunker="a")
+    embedder = KeywordEmbedder()
+
+    assert embed_missing_chunks(db_session, "a", embedder) == 2
+    assert _chunk_calls(embedder) == 1
+    assert embed_missing_chunks(db_session, "a", embedder) == 0
+    assert _chunk_calls(embedder) == 1  # no new embed call
+
+
+def test_retrieval_is_nearest_first_and_limited_to_the_chunker(db_session):
+    video = make_video(db_session, make_channel(db_session))
+    make_chunk(db_session, video, text="gold rally", start=0, end=30, chunker="a")
+    make_chunk(db_session, video, text="nvidia boom", chunk_index=1, start=30, end=60, chunker="a")
+    make_chunk(db_session, video, text="nvidia other", start=0, end=60, chunker="b")
+    embedder = KeywordEmbedder()
+    for name in ("a", "b"):
+        embed_missing_chunks(db_session, name, embedder)
+
+    got = retrieve(db_session, "a", embedder(["nvidia?"])[0], candidates=10)
+
+    assert len(got) == 2  # chunker "b" excluded
+    assert (got[0].start, got[0].end) == (30, 60)  # the nvidia chunk is nearest
+
+
+@pytest.fixture
+def corpus(db_session):
+    video = make_video(db_session, make_channel(db_session))
+    # chunker "fine": small pieces; chunker "coarse": two big ones.
+    for i, (txt, s, e) in enumerate(
+        [
+            ("intro blah", 0, 20),
+            ("nvidia margins", 20, 40),
+            ("nvidia guidance", 40, 60),
+            ("gold outlook", 60, 80),
+        ]
+    ):
+        make_chunk(db_session, video, text=txt, chunk_index=i, start=s, end=e, chunker="fine")
+    make_chunk(
+        db_session, video, text="intro nvidia", chunk_index=0, start=0, end=50, chunker="coarse"
+    )
+    make_chunk(
+        db_session, video, text="gold outlook", chunk_index=1, start=50, end=80, chunker="coarse"
+    )
+    questions = [
+        BenchQuestion(
+            "q1",
+            "How is nvidia doing?",
+            "well",
+            "opinion",
+            [GoldSpan(video.youtube_video_id, 20, 60)],
+        ),
+        BenchQuestion(
+            "q2", "What about tesla?", "n/a", "fact", [GoldSpan(video.youtube_video_id, 60, 80)]
+        ),
+    ]
+    return video, questions
+
+
+def test_end_to_end_metrics_and_report(db_session, corpus, tmp_path):
+    _, questions = corpus
+    result = run_chunker_benchmark(
+        db_session, questions, ["fine", "coarse"], KeywordEmbedder(), k=2, token_budget=1000
+    )
+
+    fine, coarse = result.aggregates["fine"], result.aggregates["coarse"]
+    # fine: q1 has 2 relevant chunks (the two nvidia ones), both in the top 2 -> recall 1.
+    q1_fine = result.questions["fine"][0]
+    assert q1_fine.relevant_total == 2
+    assert q1_fine.scores["recall_at_k"] == 1.0
+    assert q1_fine.first_relevant_rank == 1
+    # coarse: the 0-50 chunk covers 30 of the 40 answer seconds, 50-80 holds the other 10.
+    q1_coarse = result.questions["coarse"][0]
+    assert q1_coarse.relevant_total == 2
+    assert q1_coarse.scores["coverage_at_k"] == pytest.approx(1.0)
+    assert fine["questions"] == coarse["questions"] == 2
+    assert set(result.by_type["fine"]) == {"fact", "opinion"}
+    assert all(c["relevant"] in (True, False) for c in q1_fine.top_k)
+
+    md = render_markdown(result)
+    assert "fine" in md and "coarse" in md and "## Misses" in md
+    assert "fake-keywords" in md
+    md_path, json_path = write_report(result, tmp_path)
+    assert md_path.name.endswith("_chunkers.md") and json_path.name.endswith("_chunkers.json")
+    assert md_path.read_text().startswith("# Chunker benchmark")
+
+
+def test_misses_section_lists_questions_without_a_hit(db_session, corpus):
+    _, questions = corpus
+    # q2 ("tesla") has no keyword match, so its vector is the "neutral" one: the nearest chunk
+    # is the neutral "intro blah" (distance 0), not the gold "gold outlook" chunk.
+    result = run_chunker_benchmark(
+        db_session, questions, ["fine"], KeywordEmbedder(), k=1, candidates=1
+    )
+    missed = [q for q in result.questions["fine"] if q.scores["hit_at_k"] == 0]
+    assert [q.question_id for q in missed] == ["q2"]
+    assert "- q2: What about tesla?" in render_markdown(result)
+
+
+def test_missing_gold_video_raises_clearly(db_session, corpus):
+    _, questions = corpus
+    bad = BenchQuestion("q9", "x", "y", "fact", [GoldSpan("nope", 0, 10)])
+    with pytest.raises(BenchmarkSetupError, match="video 'nope' is not in the videos table"):
+        run_chunker_benchmark(db_session, [*questions, bad], ["fine"], KeywordEmbedder())
+
+
+def test_chunker_without_chunks_for_gold_video_raises(db_session, corpus):
+    video, questions = corpus
+    with pytest.raises(BenchmarkSetupError, match="chunker 'ghost' has no chunks for video"):
+        run_chunker_benchmark(db_session, questions, ["fine", "ghost"], KeywordEmbedder())
+
+
+def test_new_question_embeddings_are_saved_even_when_no_chunk_needs_embedding(db_session, corpus):
+    # Real case: chunks were embedded by an earlier run, then you add new golden questions.
+    # Nothing gets embedded for chunks, so nothing else commits the session; the questions'
+    # vectors must still reach the cache, or every later run pays for them again.
+    from raven.embeddings import CachedEmbedder, PostgresEmbeddingStore
+
+    _, questions = corpus
+    store = PostgresEmbeddingStore(db_session)
+    run_chunker_benchmark(
+        db_session, questions[:1], ["fine"], CachedEmbedder(KeywordEmbedder(), store)
+    )
+
+    second = KeywordEmbedder()
+    run_chunker_benchmark(db_session, questions[1:], ["fine"], CachedEmbedder(second, store))
+    db_session.rollback()  # whatever was not committed is gone now
+
+    third = KeywordEmbedder()
+    run_chunker_benchmark(db_session, questions[1:], ["fine"], CachedEmbedder(third, store))
+    assert second.calls == [[questions[1].question]]
+    assert third.calls == []  # the new question's vector was committed by the second run
