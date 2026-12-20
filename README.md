@@ -51,6 +51,26 @@ uv run raven ingest chapters --show      # all videos; or --video VIDEO_ID (repe
 uv run raven ingest chapters --fetch-missing --show   # also ask YouTube for the missing ones
 ```
 
+## Speakers (Phase 2)
+
+Who speaks when, found locally with pyannote from the video's audio (the YouTube captions stay
+the text). Voices are anonymous (`SPEAKER_00`) until named (from a human-annotated reference for now);
+`chunks.speakers` only lists named people. Needs the `0005` migration. Full guide: [docs/guides/phase-2.md](docs/guides/phase-2.md).
+
+Setup, once, on the Mac: `brew install ffmpeg deno`, `uv sync --extra diarize`, create a Hugging
+Face token, accept the terms of `pyannote/speaker-diarization-community-1`, put `HF_TOKEN` in `.env`.
+
+```bash
+uv run raven channels add @handle
+uv run raven ingest discover
+uv run raven ingest transcripts
+uv run raven speakers fetch-audio --limit 3     # audio to data/audio/ (stops on a YouTube block)
+uv run raven speakers diarize                   # turns + voice embeddings; tags chunks; --redo
+uv run raven speakers show                      # labels, speaking time, names
+uv run raven speakers name --from-reference bench/diarization/VIDEO_ID.json   # names + voice profiles
+uv run raven bench diarization                  # DER / coverage / purity vs the human references
+```
+
 ## Chunking benchmark
 
 Compares chunkers on the same golden questions. Each question's answer is a time range in a

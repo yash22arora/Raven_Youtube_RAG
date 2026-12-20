@@ -21,6 +21,7 @@ from raven.ingest.chunking import Chunker
 from raven.ingest.clean import clean_segments
 from raven.ingest.types import Segment
 from raven.models import Channel, Transcript, TranscriptChunk, Video
+from raven.speakers.pipeline import speaker_names_for_span, video_speaker_context
 from raven.youtube.chapters import ChapterFetchError, ChapterSource
 from raven.youtube.data_api import YouTubeDataClient
 from raven.youtube.transcripts import (
@@ -345,6 +346,7 @@ def chunk_videos(
             Segment(s["text"], float(s["start"]), float(s["duration"])) for s in transcript.segments
         ]
         chunks = chunker.chunk(clean(raw))
+        speaker_context = video_speaker_context(session, video.id)  # None: not diarized
         chapters = [Chapter.from_dict(d) for d in video.chapters] if video.chapters else []
         session.execute(
             delete(TranscriptChunk).where(
@@ -362,6 +364,11 @@ def chunk_videos(
                 token_count=c.token_count,
                 topics=topics_for_span(chapters, c.start_seconds, c.end_seconds)
                 if chapters
+                else [],
+                speakers=speaker_names_for_span(
+                    speaker_context[0], speaker_context[1], c.start_seconds, c.end_seconds
+                )
+                if speaker_context
                 else [],
             )
             for c in chunks

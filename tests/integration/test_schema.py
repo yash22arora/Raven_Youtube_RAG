@@ -5,7 +5,7 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 
 from raven.config import EMBEDDING_DIM
-from raven.models import ChunkClaim, TranscriptChunk, Video
+from raven.models import ChunkClaim, Diarization, Person, TranscriptChunk, Video, VideoSpeaker
 from tests.factories import make_channel, make_chunk, make_video
 
 pytestmark = pytest.mark.integration
@@ -120,3 +120,86 @@ def test_topics_are_indexed_for_array_filters(db_session):
         select(TranscriptChunk.id).where(TranscriptChunk.topics.contains(["NVIDIA"]))
     ).all()
     assert found == [tagged.id]
+
+
+def test_speakers_are_indexed_for_array_filters(db_session):
+    indexdef = db_session.execute(
+        text("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_transcript_chunks_speakers'")
+    ).scalar_one()
+    assert "USING gin" in indexdef
+    video = make_video(db_session, make_channel(db_session))
+    named = make_chunk(db_session, video, chunk_index=0)
+    other = make_chunk(db_session, video, chunk_index=1)
+    db_session.refresh(other)
+    assert other.speakers == []  # default
+    named.speakers = ["Nikhil Kamath", "Guest"]
+    db_session.flush()
+    found = db_session.scalars(
+        select(TranscriptChunk.id).where(TranscriptChunk.speakers.contains(["Nikhil Kamath"]))
+    ).all()
+    assert found == [named.id]
+    # the SQL form the retrieval filter will use
+    count = db_session.execute(
+        text("SELECT count(*) FROM transcript_chunks WHERE speakers @> ARRAY['Guest']")
+    ).scalar_one()
+    assert count == 1
+
+
+def test_people_names_are_unique_and_voice_embedding_has_any_size(db_session):
+    db_session.add(Person(name="Nikhil Kamath", voice_embedding=[0.1, 0.2, 0.3]))
+    db_session.flush()
+    db_session.add(Person(name="Other", voice_embedding=[0.1] * 256))
+    db_session.flush()
+    person = db_session.scalar(select(Person).where(Person.name == "Nikhil Kamath"))
+    assert person.voice_samples == 0
+    db_session.add(Person(name="Nikhil Kamath"))
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+
+
+def test_one_diarization_per_video(db_session):
+    video = make_video(db_session, make_channel(db_session))
+    db_session.add(Diarization(video_id=video.id, model="m", turns=[]))
+    db_session.flush()
+    db_session.add(Diarization(video_id=video.id, model="m", turns=[]))
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+
+
+def test_one_row_per_label_and_defaults_are_unknown(db_session):
+    video = make_video(db_session, make_channel(db_session))
+    row = VideoSpeaker(video_id=video.id, label="SPEAKER_00")
+    db_session.add(row)
+    db_session.flush()
+    db_session.refresh(row)
+    assert (row.attribution, row.speaking_seconds, row.person_id) == ("unknown", 0.0, None)
+    db_session.add(VideoSpeaker(video_id=video.id, label="SPEAKER_00"))
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+
+
+def test_deleting_a_person_keeps_the_speaker_rows_unnamed(db_session):
+    video = make_video(db_session, make_channel(db_session))
+    person = Person(name="Guest")
+    db_session.add(person)
+    db_session.flush()
+    row = VideoSpeaker(video_id=video.id, label="SPEAKER_00", person_id=person.id)
+    db_session.add(row)
+    db_session.flush()
+    db_session.execute(delete(Person).where(Person.id == person.id))
+    db_session.refresh(row)
+    assert row.person_id is None
+
+
+def test_deleting_a_video_removes_its_diarization_and_speakers(db_session):
+    video = make_video(db_session, make_channel(db_session))
+    db_session.add_all(
+        [
+            Diarization(video_id=video.id, model="m", turns=[]),
+            VideoSpeaker(video_id=video.id, label="SPEAKER_00"),
+        ]
+    )
+    db_session.flush()
+    db_session.execute(delete(Video).where(Video.id == video.id))
+    assert db_session.scalars(select(Diarization)).all() == []
+    assert db_session.scalars(select(VideoSpeaker)).all() == []

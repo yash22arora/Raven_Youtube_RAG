@@ -1,0 +1,472 @@
+{
+  "schema_version": 1,
+  "video_id": "CoolKWgGMiE",
+  "title": "How Much Should We Trust AI? | Elon Musk, Yuval Noah Harari & More | Stitch’d",
+  "url": "https://www.youtube.com/watch?v=CoolKWgGMiE",
+  "duration": 2630.781,
+  "updated_at": "2026-12-20T15:01:38.990Z",
+  "turns": [
+    {
+      "end": 29.522,
+      "id": "84fb27b1-91a1-4fed-b628-fe935556cf84",
+      "label": "Nikhil Kamath",
+      "start": 6.247
+    },
+    {
+      "end": 33.487,
+      "id": "a5123f6a-dfc0-4aa8-8c0e-62d5f8d98d0d",
+      "label": "A R Rehman",
+      "start": 31.367
+    },
+    {
+      "end": 38.642,
+      "id": "73871755-417a-40d2-81e3-7bcdc2d23e32",
+      "label": "Aravind Srinivas",
+      "start": 35.324
+    },
+    {
+      "end": 41.571,
+      "id": "77ebedf7-4ec9-451b-b80a-10f7e0815bcc",
+      "label": "Nandan Nilekani",
+      "start": 38.785
+    },
+    {
+      "end": 111.083,
+      "id": "f4e836f8-35ef-4b87-8d41-1ce721ef8a62",
+      "label": "AI Narrator",
+      "start": 45.268
+    },
+    {
+      "end": 142.996,
+      "id": "e85bbdcc-5b2c-4d29-895e-17b1b56e3c62",
+      "label": "Nikhil Kamath",
+      "start": 131.866
+    },
+    {
+      "end": 191.607,
+      "id": "3dd1e010-77a1-41a4-9586-49af390b98f4",
+      "label": "Elon Musk",
+      "start": 143.824
+    },
+    {
+      "end": 195.409,
+      "id": "e4a40bb7-aaca-462c-9fd2-c8733cc0d81a",
+      "label": "Nikhil Kamath",
+      "start": 193.382
+    },
+    {
+      "end": 208.771,
+      "id": "d4eb64d8-e61d-4b9c-acb6-0998178f087b",
+      "label": "Elon Musk",
+      "start": 196.317
+    },
+    {
+      "end": 211.419,
+      "id": "5131b1ea-45fa-44d7-8ede-159004bb6831",
+      "label": "Nikhil Kamath",
+      "start": 210.336
+    },
+    {
+      "end": 291.772,
+      "id": "e7126a84-eba0-4e5b-b72a-3f1bfc1aafc1",
+      "label": "Elon Musk",
+      "start": 212.805
+    },
+    {
+      "end": 296.996,
+      "id": "6b478a1b-b845-4d6a-b263-5bcd15cbdcf9",
+      "label": "Nikhil Kamath",
+      "start": 294.395
+    },
+    {
+      "end": 328.58,
+      "id": "e55aee52-1445-49c7-9b10-f16be9ed5956",
+      "label": "Elon Musk",
+      "start": 298.044
+    },
+    {
+      "end": 357.132,
+      "id": "b1850101-c9b0-47bf-b98e-226c0c837e47",
+      "label": "Elon Musk",
+      "start": 331.116
+    },
+    {
+      "end": 378.139,
+      "id": "4e99a98d-4ac2-4ae7-96ae-be152e127c86",
+      "label": "Nikhil Kamath",
+      "start": 357.703
+    },
+    {
+      "end": 385.653,
+      "id": "b6c2c1ba-d4b5-4a8d-9af3-18d4b50c2085",
+      "label": "Elon Musk",
+      "start": 378.682
+    },
+    {
+      "end": 551.274,
+      "id": "17cf19ce-20c4-49c3-abc1-a4498e794740",
+      "label": "Aravind Srinivas",
+      "start": 387.719
+    },
+    {
+      "end": 574.671,
+      "id": "58c3f012-67ab-4871-9926-fa229ccb2d88",
+      "label": "Nikhil Kamath",
+      "start": 551.894
+    },
+    {
+      "end": 589.695,
+      "id": "a1606e36-9526-4a22-a2da-378ec4da0228",
+      "label": "Nikhil Kamath",
+      "start": 576.773
+    },
+    {
+      "end": 750.691,
+      "id": "b8d6b52b-b1fc-4416-8f45-cfbd0710f88f",
+      "label": "Aravind Srinivas",
+      "start": 590.556
+    },
+    {
+      "end": 760.487,
+      "id": "89daaa8a-2e20-44b4-a63d-2512025f9954",
+      "label": "Nikhil Kamath",
+      "start": 750.986
+    },
+    {
+      "end": 772.672,
+      "id": "e8b2ec5d-cee6-4cf8-a80d-3f4ac6aee4af",
+      "label": "Nikhil Kamath",
+      "start": 760.809
+    },
+    {
+      "end": 774.395,
+      "id": "daa7b103-0a9f-44d3-a306-c2bc7c45eb46",
+      "label": "Nikhil Kamath",
+      "start": 772.982
+    },
+    {
+      "end": 788.446,
+      "id": "45ae4a88-ca55-40c4-bd52-331875e63204",
+      "label": "Aravind Srinivas",
+      "start": 785.267
+    },
+    {
+      "end": 833.085,
+      "id": "c2fbacfd-aa77-411e-ba7b-13134acf941b",
+      "label": "Aravind Srinivas",
+      "start": 788.575
+    },
+    {
+      "end": 851.666,
+      "id": "0fa51672-6688-438b-b265-f14aa22d1196",
+      "label": "Nikhil Kamath",
+      "start": 834.586
+    },
+    {
+      "end": 876.827,
+      "id": "5e719d87-c051-4e8a-9e9b-5ab6e162f121",
+      "label": "Nikhil Kamath",
+      "start": 852.65
+    },
+    {
+      "end": 881.69,
+      "id": "cca65999-3ae8-4837-a670-865e83a1b848",
+      "label": "Dario Amodei",
+      "start": 877.036
+    },
+    {
+      "end": 914.964,
+      "id": "bce63545-b36e-432b-a880-aaac23a502b9",
+      "label": "Nikhil Kamath",
+      "start": 881.711
+    },
+    {
+      "end": 917.031,
+      "id": "71784813-4f03-436f-9598-94ef9911bb39",
+      "label": "Nikhil Kamath",
+      "start": 915.245
+    },
+    {
+      "end": 1009.224,
+      "id": "dbee2e3b-a543-4bf8-8954-a1eccc6952d0",
+      "label": "Dario Amodei",
+      "start": 917.244
+    },
+    {
+      "end": 1023.637,
+      "id": "aaf0e9e7-f9c9-4069-8ae2-6ab30927048a",
+      "label": "Nikhil Kamath",
+      "start": 1010.21
+    },
+    {
+      "end": 1040.328,
+      "id": "404b8b22-92a7-41bf-8290-353013db7009",
+      "label": "Nikhil Kamath",
+      "start": 1024.848
+    },
+    {
+      "end": 1111.058,
+      "id": "00fe098c-9687-41f2-8a1e-69bb6bdb7599",
+      "label": "Nandan Nilekani",
+      "start": 1040.604
+    },
+    {
+      "end": 1112.887,
+      "id": "f26439d3-0ccc-4f15-9c48-021baf2ba3b2",
+      "label": "Nikhil Kamath",
+      "start": 1111.296
+    },
+    {
+      "end": 1202.532,
+      "id": "e53ea0e7-f5dc-477b-8b05-9dba8001303d",
+      "label": "Nandan Nilekani",
+      "start": 1113.2
+    },
+    {
+      "end": 1207.227,
+      "id": "3b61241e-2d02-4625-9fbb-f9c76ad316b7",
+      "label": "Nikhil Kamath",
+      "start": 1202.294
+    },
+    {
+      "end": 1225.301,
+      "id": "64f6d1a5-7f6b-474f-a4c3-a2c30ca11109",
+      "label": "Nandan Nilekani",
+      "start": 1207.704
+    },
+    {
+      "end": 1240.505,
+      "id": "5dde42d8-cdaa-4453-97fb-678402e7d853",
+      "label": "Nikhil Kamath",
+      "start": 1226.553
+    },
+    {
+      "end": 1255.421,
+      "id": "673a2849-bcfc-4988-9c6e-380a02e33c0a",
+      "label": "Nandan Nilekani",
+      "start": 1240.858
+    },
+    {
+      "end": 1285.879,
+      "id": "ef87c569-24ed-4fd0-85f1-2f83f4bd73af",
+      "label": "Nikhil Kamath",
+      "start": 1256.365
+    },
+    {
+      "end": 1325.223,
+      "id": "255e9c31-79c9-40fa-8af2-18663952c242",
+      "label": "Nandan Nilekani",
+      "start": 1286.363
+    },
+    {
+      "end": 1332.362,
+      "id": "107b0508-be37-4530-8ad3-9ca025cedd89",
+      "label": "Nikhil Kamath",
+      "start": 1325.559
+    },
+    {
+      "end": 1341.19,
+      "id": "27a36889-50f6-4d4b-a0e4-da8353b65184",
+      "label": "Nandan Nilekani",
+      "start": 1333.068
+    },
+    {
+      "end": 1350.278,
+      "id": "88081b7a-edb4-429b-87c0-85d6d607e803",
+      "label": "Nikhil Kamath",
+      "start": 1341.642
+    },
+    {
+      "end": 1352.207,
+      "id": "6ca0bf5c-99d8-4ff3-a902-777b8c874cec",
+      "label": "Nikhil Kamath",
+      "start": 1350.674
+    },
+    {
+      "end": 1375.465,
+      "id": "f008ae10-6565-4b1d-9908-b91a0eaf97fb",
+      "label": "Nandan Nilekani",
+      "start": 1353.283
+    },
+    {
+      "end": 1383.508,
+      "id": "28b7a8d2-caf9-4780-9156-af570b8f382c",
+      "label": "Nikhil Kamath",
+      "start": 1376.683
+    },
+    {
+      "end": 1458.816,
+      "id": "bb65c952-edaa-4282-828d-85063877c7bd",
+      "label": "Ajay Banga",
+      "start": 1383.779
+    },
+    {
+      "end": 1578.275,
+      "id": "c3feef84-add8-4481-9c38-bd351263d915",
+      "label": "Ajay Banga",
+      "start": 1459.393
+    },
+    {
+      "end": 1747.104,
+      "id": "c292a95f-577a-440c-b408-ce071e5970c8",
+      "label": "Yann LeCun",
+      "start": 1580.094
+    },
+    {
+      "end": 1774.475,
+      "id": "84e81dbd-0e94-436e-9916-f1740aa0e554",
+      "label": "Nikhil Kamath",
+      "start": 1747.446
+    },
+    {
+      "end": 1867.14,
+      "id": "6b927fff-cde0-49a2-9977-22f8a0403516",
+      "label": "Yann LeCun",
+      "start": 1774.844
+    },
+    {
+      "end": 1874.219,
+      "id": "0974735a-5f14-4e43-9704-6355a86ceb1c",
+      "label": "Nikhil Kamath",
+      "start": 1869.562
+    },
+    {
+      "end": 1979.27,
+      "id": "3ec93183-eca8-482a-8fa4-414bfa172011",
+      "label": "Yuval Noah Harari",
+      "start": 1874.781
+    },
+    {
+      "end": 1996.402,
+      "id": "18b94b26-ac63-4d50-a338-3a5415bfbd06",
+      "label": "Nikhil Kamath",
+      "start": 1980.24
+    },
+    {
+      "end": 2061.922,
+      "id": "13a27707-0c4b-446e-a23c-b994906104c7",
+      "label": "Yuval Noah Harari",
+      "start": 1996.815
+    },
+    {
+      "end": 2063.656,
+      "id": "26e101cf-ab92-405a-a50f-fc68a925952e",
+      "label": "Nikhil Kamath",
+      "start": 2062.18
+    },
+    {
+      "end": 2092.774,
+      "id": "d2b2ed6a-9de1-4922-bfaf-742924dc57ba",
+      "label": "Yuval Noah Harari",
+      "start": 2064.339
+    },
+    {
+      "end": 2095.857,
+      "id": "c6d81594-3829-4225-a8eb-26e50449ad3a",
+      "label": "Nikhil Kamath",
+      "start": 2093.034
+    },
+    {
+      "end": 2181.072,
+      "id": "06feac93-4145-472b-8197-3a979151e4ec",
+      "label": "Yuval Noah Harari",
+      "start": 2096.221
+    },
+    {
+      "end": 2211.774,
+      "id": "42e7a986-b16b-4580-ab3d-3e95fe317d73",
+      "label": "Nikhil Kamath",
+      "start": 2181.428
+    },
+    {
+      "end": 2282.332,
+      "id": "34156809-d483-47c1-88c0-209d8be8b118",
+      "label": "Yuval Noah Harari",
+      "start": 2212.218
+    },
+    {
+      "end": 2290.229,
+      "id": "4baf2471-f7bb-4d4a-aee5-58416c85e1c9",
+      "label": "Nikhil Kamath",
+      "start": 2282.582
+    },
+    {
+      "end": 2434.764,
+      "id": "08f1cb2f-4b3f-4380-9127-b540f392ef6f",
+      "label": "Yuval Noah Harari",
+      "start": 2290.523
+    },
+    {
+      "end": 2448.06,
+      "id": "de047cc1-843e-425a-96bc-11c433560c6a",
+      "label": "Nikhil Kamath",
+      "start": 2435.331
+    },
+    {
+      "end": 2478.616,
+      "id": "223a35f4-f94d-4d71-a06c-b0d3ecc086cf",
+      "label": "A R Rehman",
+      "start": 2449.356
+    },
+    {
+      "end": 2480.765,
+      "id": "4f263002-e37c-4f81-ad89-371e96e2c4c4",
+      "label": "Nikhil Kamath",
+      "start": 2479.329
+    },
+    {
+      "end": 2508.599,
+      "id": "278bebf0-adae-48e7-9568-21549a30a1b0",
+      "label": "A R Rehman",
+      "start": 2481.266
+    },
+    {
+      "end": 2515.883,
+      "id": "1d87ef64-c31e-4107-8779-f1397fbfe964",
+      "label": "Nikhil Kamath",
+      "start": 2508.922
+    },
+    {
+      "end": 2543.746,
+      "id": "28d25464-5468-4f5c-8b8b-63668d7527f8",
+      "label": "A R Rehman",
+      "start": 2516.292
+    },
+    {
+      "end": 2554.305,
+      "id": "d169ba27-b7c1-4b81-b680-c8c9ea66af77",
+      "label": "A R Rehman",
+      "start": 2544.756
+    },
+    {
+      "end": 2558.243,
+      "id": "6852fb31-74ae-4398-85fd-4efde7662080",
+      "label": "Nikhil Kamath",
+      "start": 2554.623
+    },
+    {
+      "end": 2564.38,
+      "id": "1eca5c2b-e160-4c82-889c-7fa5ce80bf22",
+      "label": "A R Rehman",
+      "start": 2558.507
+    },
+    {
+      "end": 2579.848,
+      "id": "4fb9c76b-3903-47f4-9fba-0275d6392837",
+      "label": "A R Rehman",
+      "start": 2565.772
+    },
+    {
+      "end": 2600.158,
+      "id": "90c6a527-1ef1-463b-85a8-f56e396df5bc",
+      "label": "Nikhil Kamath",
+      "start": 2580.307
+    },
+    {
+      "id": "f8ec11d9-a7c7-4f1f-96e2-26c110e99eb9",
+      "start": 2600.525,
+      "end": 2624.241,
+      "label": "A R Rehman"
+    }
+  ]
+}

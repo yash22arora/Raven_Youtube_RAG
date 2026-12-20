@@ -15,16 +15,30 @@ Answers must:
 
 ## Phases
 
+Re-planned 19 Dec 2026 around `docs/ideas/conversation_aware_RAG.md`: answers attributed to a **person and a moment**. Speakers come before retrieval because they change what a chunk is (a turn, an exchange) and what retrieval can filter on.
+
 | # | Phase | Done when |
 |---|-------|-----------|
-| 0 | **Scaffold**: uv, Postgres + pgvector, schema, migrations, test harness | `make test` green |
-| 1 | **Ingestion + chunking** (deep phase): channel registry, uploads playlist, transcript fetch, clean-up, 3 chunking strategies compared on a small retrieval benchmark, YouTube chapters parsed from descriptions as chunk topics | chunks with exact timestamps for ~5 channels; experiment log names a winning chunker |
-| 2 | **Basic hybrid RAG + basic UI**: embeddings, full-text search, Reciprocal Rank Fusion, cited answers, `raven ask`, `/ask`, minimal Next.js page | ask a question in the browser, get cited timestamp links |
-| 3 | **Recency + creator diversification**: latest relevant video per creator, fallback when it's only a passing mention, per-creator caps | recency tests green on a fixture corpus |
-| 4 | **Stance extraction**: structured per-chunk claim extraction at ingest, grouping into bull / bear / conditional | opposing views appear as separate groups |
-| 5 | **Grounding**: citation validator, abstention, cross-encoder reranker | unsupported citations are caught and removed |
-| 6 | **UI polish**: answer cards like the brief's mock (creator, date, stance, "watch from 08:42") | demo-ready |
-| later | Golden set + LLM-as-judge eval harness (separate request) | |
+| 0 | **Scaffold**: uv, Postgres + pgvector, schema, migrations, test harness | done |
+| 1 | **Ingestion + chunking**: channels, uploads, captions, clean-up, 3 chunkers benchmarked (`pause_v1` wins), chapters as chunk topics | done (merged, PR #1) |
+| 2 | **Speaker diarization + attribution** (deep phase, below) | podcast chunks carry speaker names with an attribution state; a turn-aware chunker is in the benchmark |
+| 3 | **Retrieval with speaker + topic filters**: BM25, dense and hybrid benchmarked separately on the golden set, filters `speaker`, `topic`, `channel`, `date`, cited answers, `raven ask`, `/ask`, minimal UI | "what did X say about Y" returns X's own words with timestamp links |
+| 4 | **Claims with speakers**: per-chunk claims carrying speaker, stance and relation (agrees / challenges / clarifies) | disagreements between host and guest come out as separate, attributed claims |
+| 5 | **Cross-episode + recency**: latest relevant discussion per speaker, opinion timeline per speaker | "has X changed their view on Y" answers with dated evidence |
+| 6 | **Grounding + UI**: citation validator, abstention, reranker, answer cards (speaker, attribution state, "watch from 08:42") | demo-ready |
+| later | **Multimodal**: faces from video frames to confirm speaker names; charts and slides on screen | |
+| later | LLM topics for videos with no chapters (parked) | |
+
+### Phase 2 plan: speaker diarization and attribution
+
+| Step | What | Notes |
+|---|---|---|
+| 2a | **Podcast corpus** | Nikhil Kamath (WTF) plus more interview channels. Audio through yt-dlp (audio only, kept as small mono files under `data/audio/`, gitignored). Same stop-on-block rule as captions. |
+| 2b | **Diarization with pyannote** on the Mac (`speaker-diarization-community-1`, free, Hugging Face token) | Output: speaker turns (start, end, label) and one voice embedding per label. No new transcription: the YouTube captions stay the text, and each caption segment gets the speaker whose turns overlap it most. |
+| 2c | **Naming speakers** | Labels (`SPEAKER_00`) become people: (1) an LLM reads the title, description and the first minutes and proposes names, (2) voice match: a label whose embedding is close to a known person's voice profile gets that name, (3) confirming a name makes it `verified` and improves that person's profile. Attribution states: `verified`, `probable`, `unknown`; an unnamed voice is never shown with a name. |
+| 2d | **Chunks with speakers** | `transcript_chunks.speakers` (names, GIN-indexed) next to `topics`. |
+| 2e | **4th chunker: `turns_v1`** | Chunks follow speaker turns; a short question is kept with the answer that follows it; long monologues are split with the pause rules. Benchmarked against `pause_v1` with new podcast questions (who said what, question + answer). |
+| 2f | **Faces** (later) | Match voices to the people on screen using video frames. |
 
 ## Workflow per phase
 
@@ -52,7 +66,10 @@ replaced with fakes or recorded fixtures in tests.
 | Full-text search with the `'simple'` config | English stemming/stopwords would mangle romanised Hindi; `simple` = lowercase + split. Revisit if English recall suffers. |
 | `text-embedding-3-small`, `vector(1536)`, HNSW cosine index | OpenAI-only stack; handles Hinglish reasonably; the size is frozen in migration 0001. |
 | `published_at` only; `claim_context_date` deferred | Extracting "what date is this claim about" reliably is hard; revisit after evals exist. |
-| No Celery/Redis/Whisper in the MVP | `raven ingest` CLI (cron later) is enough for ~10 channels. |
+| No Celery/Redis in the MVP | `raven ingest` CLI (cron later) is enough for ~10 channels. |
+| **Diarization with pyannote, locally; captions stay the text** | OpenAI's only speaker-labelling model (`gpt-4o-transcribe-diarize`) is deprecated and shuts down on 26 Feb 2027, and its replacement documents no speaker labels. pyannote is free, open source and gives voice embeddings for cross-episode matching. Keeping the YouTube captions as the text keeps chunk timestamps and the existing benchmark comparable; diarization only adds "who". |
+| **Merge same-speaker turns with gaps <= 1.0 s, at read time** | pyannote cuts a turn at every breath (749 turns for 77 human turns on the first episode). Merging short same-speaker pauses with no one else speaking cut DER from 17.3% to 9.7% (missed speech 14.3% -> 6.6%; confusion stays 1.4%). Raw turns stay stored, so the gap can be re-tuned without re-running pyannote. `docs/experiments/diarization.md`, Exp 1. |
+| **Human-annotated episodes are the diarization gold set** (`bench/diarization/<video_id>.json`) | Scores pyannote (DER, per-person coverage and purity) and names that episode's voices as `verified`, which seeds the voice profiles for cross-episode matching. |
 | **Shorts skipped** (videos under 180 s are not stored) | Short clips rarely contain real analysis and would add noise chunks. Threshold is a parameter of `discover_videos`. |
 | **Transcript language order**: manual EN, auto EN, manual HI, auto HI. No translation | Provisional. Keeps the creator's own words. Hindi auto-captions are used as they are (Devanagari) and left to the multilingual embedding model; see the open question below before trusting keyword search on them. |
 | **`TranscriptBlocked` stops the whole run** and leaves videos `pending` | A block (IP ban, rate limit, PO token) is not the video's fault; marking videos failed would poison the data. Re-run later or from a home connection. |
@@ -65,16 +82,16 @@ replaced with fakes or recorded fixtures in tests.
 | **Embedding cache** (`embedding_cache`, key = model + sha256 of the exact text) | Every text sent to OpenAI is stored with its vector, so re-chunking, tuning and re-running the benchmark only pay for texts never seen before. Keyed by model because vectors from different models aren't comparable. Committed together with the chunks that used it. |
 | Stances: bullish, bearish, neutral, conditional, uncertain | Ambiguous statements shouldn't be forced into bull/bear (per the brief). |
 
-## Direction: conversation-aware RAG (proposal, 19 Dec 2026, to agree before Phase 2)
+## Direction: conversation-aware RAG (agreed 19 Dec 2026)
 
 Source: `docs/ideas/conversation_aware_RAG.md`. The aim is answers attributed to a **person and a moment**: who said it, what exactly, when, in what exchange, and whether others agreed. What we have and what it maps to:
 
 | Idea-doc piece | Where Raven stands | Proposed next step |
 |---|---|---|
-| Topic-based navigation and `topic` filters | Chapters on every chunk (this phase) | Use `topics` as a retrieval filter and on answer cards (Phase 2) |
+| Topic-based navigation and `topic` filters | Done: chapters on every chunk (Phase 1) | `topics` as a retrieval filter and on answer cards (Phase 3) |
 | Timestamp-exact citations | Done: chunk times come from caption segments | Keep; add citation precision to the eval set |
-| BM25 + vector, benchmarked separately | `tsvector` column exists; benchmark harness exists | Phase 2: benchmark BM25, dense and hybrid with the golden set |
-| Speaker diarization and identity mapping | Not started; captions have no speakers | yt-dlp audio for podcast-style videos, WhisperX + pyannote, manual speaker mapping first, three attribution states (verified / probable / unknown) |
+| BM25 + vector, benchmarked separately | `tsvector` column exists; benchmark harness exists | Phase 3: benchmark BM25, dense and hybrid with the golden set |
+| Speaker diarization and identity mapping | Phase 2: audio, pyannote turns and voice embeddings, speakers on chunks built | Naming (LLM guess from the intro, voice match across episodes), three attribution states (verified / probable / unknown); faces later |
 | Conversation-aware chunks (question + answer, claim + counterclaim) | Pause chunker keeps exchanges whole better than the others | Needs speaker turns; a turn-aware chunker becomes a new entry in the chunking benchmark |
 | Claims, stances, agreement | Phase 4 (`chunk_claims` table exists) | Extend claims with speaker + relation (agrees / challenges) |
 | Opinion over time, cross-episode | `published_at` on every chunk | Per-speaker claim timeline once claims carry speakers |

@@ -1,0 +1,662 @@
+"""Speakers against real Postgres: fetch_audio, diarize_videos, assign_chunk_speakers, chunk_videos.
+
+Audio source and diarizer are fakes. Rules: raven/speakers/pipeline.py (S1) and turns.py.
+Turns used below: SPEAKER_00 speaks 0-40 and 60-70 (50 s), SPEAKER_01 speaks 40-60 (20 s).
+"""
+
+import json
+from contextlib import contextmanager
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from typer.testing import CliRunner
+
+from raven import cli
+from raven.ingest.pipeline import chunk_videos
+from raven.models import Diarization, Person, Transcript, TranscriptChunk, Video, VideoSpeaker
+from raven.speakers.diarize import DiarizationResult
+from raven.speakers.pipeline import (
+    NamingError,
+    assign_chunk_speakers,
+    diarize_videos,
+    fetch_audio,
+    name_from_reference,
+)
+from raven.speakers.reference import Reference
+from raven.speakers.turns import Turn
+from raven.youtube.audio import AudioFetchError
+from raven.youtube.transcripts import TranscriptBlocked
+from tests.factories import make_channel, make_chunk, make_video
+from tests.integration.test_pipeline import RAW, PairChunker
+
+pytestmark = pytest.mark.integration
+
+TURNS = [
+    Turn(0.0, 40.0, "SPEAKER_00"),
+    Turn(40.0, 60.0, "SPEAKER_01"),
+    Turn(60.0, 70.0, "SPEAKER_00"),
+]
+EMBEDDINGS = {"SPEAKER_00": [1.0, 0.0, 0.0], "SPEAKER_01": [0.0, 1.0, 0.0]}
+
+
+class FakeAudio:
+    """Scripted per video id: a failure to raise; otherwise writes the file."""
+
+    def __init__(self, script: dict[str, Exception] | None = None) -> None:
+        self.script = script or {}
+        self.calls: list[str] = []
+
+    def download(self, video_id: str, out_dir: Path) -> Path:
+        self.calls.append(video_id)
+        if video_id in self.script:
+            raise self.script[video_id]
+        path = out_dir / f"{video_id}.flac"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"fLaC")
+        return path
+
+
+class FakeDiarizer:
+    def __init__(self, turns=TURNS, embeddings=EMBEDDINGS, model="fake-model") -> None:
+        self.result = DiarizationResult(list(turns), dict(embeddings), model)
+        self.calls: list[Path] = []
+
+    def diarize(self, audio_path: Path) -> DiarizationResult:
+        self.calls.append(audio_path)
+        return self.result
+
+
+def transcribed(session: Session, youtube_id: str, title: str = "A podcast") -> Video:
+    video = make_video(session, make_channel(session), title=title)
+    video.youtube_video_id = youtube_id
+    session.add(Transcript(video_id=video.id, language="en", is_generated=True, segments=RAW))
+    session.flush()
+    return video
+
+
+def give_audio(audio_dir: Path, *ids: str) -> None:
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    for i in ids:
+        (audio_dir / f"{i}.flac").write_bytes(b"fLaC")
+
+
+def speaker_rows(session: Session, video: Video) -> dict[str, VideoSpeaker]:
+    return {
+        r.label: r
+        for r in session.scalars(select(VideoSpeaker).where(VideoSpeaker.video_id == video.id))
+    }
+
+
+def name_label(session: Session, video: Video, label: str, name: str, attribution="verified"):
+    person = session.scalar(select(Person).where(Person.name == name)) or Person(name=name)
+    session.add(person)
+    session.flush()
+    row = speaker_rows(session, video)[label]
+    row.person_id, row.attribution, row.method = person.id, attribution, "manual"
+    session.flush()
+
+
+def speakers_by_index(session: Session, video: Video, chunker: str) -> list[list[str]]:
+    return [
+        c.speakers
+        for c in session.scalars(
+            select(TranscriptChunk)
+            .where(TranscriptChunk.video_id == video.id, TranscriptChunk.chunker == chunker)
+            .order_by(TranscriptChunk.chunk_index)
+        )
+    ]
+
+
+# ---------------------------------------------------------------- fetch_audio
+
+
+def test_fetch_audio_only_for_transcripts_without_diarization(db_session, tmp_path):
+    transcribed(db_session, "a")
+    done = transcribed(db_session, "b")
+    db_session.add(Diarization(video_id=done.id, model="m", turns=[]))
+    make_video(db_session, make_channel(db_session)).youtube_video_id = "no_transcript"
+    db_session.flush()
+    source = FakeAudio()
+
+    report = fetch_audio(db_session, source, tmp_path, sleep=lambda s: None)
+
+    assert (report.downloaded, report.existing, report.failed, report.blocked) == (1, 0, 0, False)
+    assert source.calls == ["a"]
+    assert (tmp_path / "a.flac").exists()
+
+
+def test_fetch_audio_existing_file_is_not_requested(db_session, tmp_path):
+    transcribed(db_session, "a")
+    give_audio(tmp_path, "a")
+    source = FakeAudio()
+
+    report = fetch_audio(db_session, source, tmp_path, sleep=lambda s: None)
+
+    assert (report.downloaded, report.existing) == (0, 1)
+    assert source.calls == []
+
+
+def test_fetch_audio_delay_between_requests_but_not_before_the_first(db_session, tmp_path):
+    for i in "abcd":
+        transcribed(db_session, i)
+    give_audio(tmp_path, "b")  # costs no request, so no delay
+    sleeps: list[float] = []
+
+    report = fetch_audio(db_session, FakeAudio(), tmp_path, sleep=sleeps.append, delay_seconds=0.5)
+
+    assert (report.downloaded, report.existing) == (3, 1)
+    assert sleeps == [0.5, 0.5]
+
+
+def test_fetch_audio_failure_is_counted_and_the_run_goes_on(db_session, tmp_path):
+    for i in "ab":
+        transcribed(db_session, i)
+    source = FakeAudio({"a": AudioFetchError("no ffmpeg"), "b": RuntimeError("boom")})
+    transcribed(db_session, "c")
+
+    report = fetch_audio(db_session, source, tmp_path, sleep=lambda s: None)
+
+    assert (report.downloaded, report.failed, report.blocked) == (1, 2, False)
+
+
+def test_fetch_audio_stops_on_block(db_session, tmp_path):
+    for i in "abc":
+        transcribed(db_session, i)
+    source = FakeAudio({"b": TranscriptBlocked("not a bot")})
+
+    report = fetch_audio(db_session, source, tmp_path, sleep=lambda s: None)
+
+    assert report.blocked is True
+    assert report.downloaded == 1
+    assert source.calls == ["a", "b"]  # never tried c
+
+
+def test_fetch_audio_limit_and_video_ids(db_session, tmp_path):
+    for i in "abc":
+        transcribed(db_session, i)
+    source = FakeAudio()
+    fetch_audio(db_session, source, tmp_path / "x", limit=1, sleep=lambda s: None)
+    assert len(source.calls) == 1
+
+    wanted = db_session.scalar(select(Video.id).where(Video.youtube_video_id == "c"))
+    source = FakeAudio()
+    fetch_audio(db_session, source, tmp_path / "y", video_ids=[wanted], sleep=lambda s: None)
+    assert source.calls == ["c"]
+
+
+# ---------------------------------------------------------------- diarize_videos
+
+
+def test_diarize_stores_turns_and_one_row_per_label(db_session, tmp_path):
+    video = transcribed(db_session, "a")
+    give_audio(tmp_path, "a")
+    diarizer = FakeDiarizer()
+
+    report = diarize_videos(db_session, diarizer, tmp_path)
+
+    assert (report.videos, report.speakers, report.missing_audio) == (1, 2, 0)
+    assert diarizer.calls == [tmp_path / "a.flac"]
+    stored = db_session.scalar(select(Diarization).where(Diarization.video_id == video.id))
+    assert stored.model == "fake-model"
+    assert [Turn.from_dict(d) for d in stored.turns] == TURNS
+    rows = speaker_rows(db_session, video)
+    assert rows["SPEAKER_00"].speaking_seconds == 50.0
+    assert rows["SPEAKER_01"].speaking_seconds == 20.0
+    assert list(rows["SPEAKER_01"].embedding) == [0.0, 1.0, 0.0]
+    assert (rows["SPEAKER_00"].attribution, rows["SPEAKER_00"].person_id) == ("unknown", None)
+    assert rows["SPEAKER_00"].method is None
+
+
+def test_diarize_skips_done_videos_and_counts_missing_audio(db_session, tmp_path):
+    done = transcribed(db_session, "a")
+    transcribed(db_session, "b")  # no audio file
+    give_audio(tmp_path, "a")
+    diarize_videos(db_session, FakeDiarizer(), tmp_path)
+    assert done.id
+
+    diarizer = FakeDiarizer()
+    report = diarize_videos(db_session, diarizer, tmp_path)
+
+    assert diarizer.calls == []  # 'a' is done
+    assert (report.videos, report.missing_audio) == (0, 1)
+
+
+def test_diarize_ignores_videos_without_transcript(db_session, tmp_path):
+    make_video(db_session, make_channel(db_session))
+    report = diarize_videos(db_session, FakeDiarizer(), tmp_path)
+    assert (report.videos, report.missing_audio) == (0, 0)
+
+
+def test_diarize_video_ids_filter(db_session, tmp_path):
+    a = transcribed(db_session, "a")
+    transcribed(db_session, "b")
+    give_audio(tmp_path, "a", "b")
+    diarizer = FakeDiarizer()
+
+    report = diarize_videos(db_session, diarizer, tmp_path, video_ids=[a.id])
+
+    assert report.videos == 1
+    assert diarizer.calls == [tmp_path / "a.flac"]
+
+
+def test_redo_resets_names_because_labels_can_move(db_session, tmp_path):
+    video = transcribed(db_session, "a")
+    give_audio(tmp_path, "a")
+    diarize_videos(db_session, FakeDiarizer(), tmp_path)
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath")
+    name_label(db_session, video, "SPEAKER_01", "Guest", attribution="probable")
+
+    # new run: SPEAKER_01 is gone, SPEAKER_02 appears, SPEAKER_00 speaks 100 s now
+    new_turns = [Turn(0.0, 100.0, "SPEAKER_00"), Turn(100.0, 110.0, "SPEAKER_02")]
+    report = diarize_videos(
+        db_session,
+        FakeDiarizer(new_turns, {"SPEAKER_00": [5.0, 5.0, 5.0]}, model="other"),
+        tmp_path,
+        redo=True,
+    )
+
+    assert (report.videos, report.speakers) == (1, 2)
+    rows = speaker_rows(db_session, video)
+    assert set(rows) == {"SPEAKER_00", "SPEAKER_02"}
+    kept = rows["SPEAKER_00"]
+    # SPEAKER_00 in a new run may be a different voice: the old name must not carry over
+    assert (kept.person, kept.attribution, kept.method, kept.confidence) == (
+        None,
+        "unknown",
+        None,
+        None,
+    )
+    assert kept.speaking_seconds == 100.0
+    assert list(kept.embedding) == [5.0, 5.0, 5.0]
+    assert rows["SPEAKER_02"].embedding is None
+    assert rows["SPEAKER_02"].attribution == "unknown"
+    stored = db_session.scalars(select(Diarization).where(Diarization.video_id == video.id)).all()
+    assert [(d.model, len(d.turns)) for d in stored] == [("other", 2)]  # replaced, not added
+
+
+# ---------------------------------------------------------------- assign_chunk_speakers
+
+
+def seed_chunks(session: Session, video: Video, chunker: str = "test_v1") -> None:
+    make_chunk(session, video, chunk_index=0, start=0.0, end=30.0, chunker=chunker)  # 00 only
+    make_chunk(session, video, chunk_index=1, start=30.0, end=70.0, chunker=chunker)  # 00, 01, 00
+    make_chunk(session, video, chunk_index=2, start=80.0, end=90.0, chunker=chunker)  # nobody
+
+
+def diarized_video(session: Session, tmp_path: Path, youtube_id: str = "a") -> Video:
+    video = transcribed(session, youtube_id)
+    give_audio(tmp_path, youtube_id)
+    diarize_videos(session, FakeDiarizer(), tmp_path)
+    return video
+
+
+def test_unnamed_labels_are_not_put_on_chunks(db_session, tmp_path):
+    video = diarized_video(db_session, tmp_path)
+    seed_chunks(db_session, video)
+
+    report = assign_chunk_speakers(db_session)
+
+    assert (report.videos, report.chunks_tagged) == (1, 0)
+    assert speakers_by_index(db_session, video, "test_v1") == [[], [], []]
+
+
+def test_named_labels_are_listed_by_speaking_time_in_the_chunk(db_session, tmp_path):
+    video = diarized_video(db_session, tmp_path)
+    seed_chunks(db_session, video)
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath")
+    name_label(db_session, video, "SPEAKER_01", "Guest", attribution="probable")
+
+    report = assign_chunk_speakers(db_session)
+
+    assert report.chunks_tagged == 2
+    # chunk 1 (30-70): 00 speaks 10 + 10 = 20 s, 01 speaks 20 s: tie, 00's first turn is earlier
+    assert speakers_by_index(db_session, video, "test_v1") == [
+        ["Nikhil Kamath"],
+        ["Nikhil Kamath", "Guest"],
+        [],
+    ]
+
+
+def test_a_person_with_a_name_but_unknown_attribution_is_left_out(db_session, tmp_path):
+    video = diarized_video(db_session, tmp_path)
+    seed_chunks(db_session, video)
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath", attribution="unknown")
+    name_label(db_session, video, "SPEAKER_01", "Guest", attribution="verified")
+
+    assign_chunk_speakers(db_session)
+
+    assert speakers_by_index(db_session, video, "test_v1") == [[], ["Guest"], []]
+
+
+def test_one_person_on_two_labels_is_listed_once(db_session, tmp_path):
+    video = diarized_video(db_session, tmp_path)
+    seed_chunks(db_session, video)
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath")
+    name_label(db_session, video, "SPEAKER_01", "Nikhil Kamath")
+
+    assign_chunk_speakers(db_session)
+
+    assert speakers_by_index(db_session, video, "test_v1")[1] == ["Nikhil Kamath"]
+
+
+def test_all_chunkers_are_tagged_and_rerun_replaces(db_session, tmp_path):
+    video = diarized_video(db_session, tmp_path)
+    seed_chunks(db_session, video, "one_v1")
+    seed_chunks(db_session, video, "two_v1")
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath")
+    assign_chunk_speakers(db_session)
+    assert speakers_by_index(db_session, video, "one_v1")[0] == ["Nikhil Kamath"]
+    assert speakers_by_index(db_session, video, "two_v1")[0] == ["Nikhil Kamath"]
+
+    speaker_rows(db_session, video)["SPEAKER_00"].attribution = "unknown"
+    db_session.flush()
+    assign_chunk_speakers(db_session)
+
+    assert speakers_by_index(db_session, video, "one_v1") == [[], [], []]
+
+
+def test_videos_without_diarization_are_untouched(db_session):
+    video = make_video(db_session, make_channel(db_session))
+    chunk = make_chunk(db_session, video)
+    chunk.speakers = ["Someone"]
+    db_session.flush()
+
+    report = assign_chunk_speakers(db_session)
+
+    assert report.videos == 0
+    assert chunk.speakers == ["Someone"]
+
+
+# ---------------------------------------------------------------- chunk_videos
+
+
+def test_new_chunks_get_speakers_when_the_video_is_diarized(db_session, tmp_path):
+    video = transcribed(db_session, "a")
+    video.transcript_status = "fetched"
+    give_audio(tmp_path, "a")
+    turns = [Turn(0.0, 4.0, "SPEAKER_00"), Turn(4.0, 7.0, "SPEAKER_01")]
+    diarize_videos(db_session, FakeDiarizer(turns, {}), tmp_path)
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath")
+    name_label(db_session, video, "SPEAKER_01", "Guest")
+
+    chunk_videos(db_session, PairChunker())
+
+    # RAW pairs: "one two" 0-4 s, "three" 5-6.5 s
+    assert speakers_by_index(db_session, video, "pairs_v1") == [["Nikhil Kamath"], ["Guest"]]
+
+
+def test_new_chunks_of_an_undiarized_video_have_no_speakers(db_session):
+    video = transcribed(db_session, "a")
+
+    chunk_videos(db_session, PairChunker())
+
+    assert speakers_by_index(db_session, video, "pairs_v1") == [[], []]
+
+
+# ---------------------------------------------------------------- CLI
+
+
+def test_cli_show_lists_labels_by_speaking_time(db_session, tmp_path, monkeypatch):
+    video = diarized_video(db_session, tmp_path)
+    video.title = "WTF with a guest"
+    name_label(db_session, video, "SPEAKER_01", "Guest", attribution="probable")
+    other = transcribed(db_session, "b", title="Not diarized")
+    assert other.id
+
+    @contextmanager
+    def fake_session():
+        yield db_session
+
+    monkeypatch.setattr(cli, "open_session", fake_session)
+
+    result = CliRunner().invoke(cli.app, ["speakers", "show"])
+    assert result.exit_code == 0, result.output
+    assert result.output == (
+        "WTF with a guest\n"
+        "  SPEAKER_00  00:50 speaking  unknown\n"
+        "  SPEAKER_01  00:20 speaking  Guest  probable  manual\n"
+    )
+
+    result = CliRunner().invoke(cli.app, ["speakers", "show", "--video", "b"])
+    assert result.output == "Not diarized\n  (not diarized)\n"
+
+
+def test_cli_diarize_without_pyannote_explains_the_setup(db_session, monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def no_pyannote(name, *args, **kwargs):
+        if name.startswith("pyannote") or name == "soundfile":
+            raise ImportError(name)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", no_pyannote)
+
+    result = CliRunner().invoke(cli.app, ["speakers", "diarize"])
+
+    assert result.exit_code == 1
+    assert "uv sync --extra diarize" in result.output
+    assert "huggingface.co/pyannote/speaker-diarization-community-1" in result.output
+
+
+def test_cli_fetch_audio_reports_and_exits_2_when_blocked(db_session, tmp_path, monkeypatch):
+    transcribed(db_session, "a")
+    transcribed(db_session, "b")
+
+    @contextmanager
+    def fake_session():
+        yield db_session
+
+    monkeypatch.setattr(cli, "open_session", fake_session)
+    monkeypatch.setattr(
+        cli, "YtDlpAudioSource", lambda: FakeAudio({"b": TranscriptBlocked("not a bot")})
+    )
+    monkeypatch.setenv("AUDIO_DIR", str(tmp_path))
+    cli.get_settings.cache_clear()
+    try:
+        result = CliRunner().invoke(cli.app, ["speakers", "fetch-audio", "--delay", "0"])
+    finally:
+        cli.get_settings.cache_clear()
+
+    assert result.exit_code == 2
+    assert "downloaded=1 existing=0 failed=0" in result.output
+    assert "blocking requests" in result.output
+
+
+# ---------------------------------------------------------------- smoothing (T1)
+
+
+def test_a_chunk_inside_a_short_pause_gets_the_speaker_of_the_merged_turn(db_session, tmp_path):
+    video = transcribed(db_session, "a")
+    give_audio(tmp_path, "a")
+    turns = [Turn(0.0, 10.0, "SPEAKER_00"), Turn(10.6, 20.0, "SPEAKER_00")]
+    diarize_videos(db_session, FakeDiarizer(turns, {}), tmp_path)
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath")
+    make_chunk(db_session, video, chunk_index=0, start=10.05, end=10.55)  # inside the pause
+    make_chunk(db_session, video, chunk_index=1, start=20.5, end=22.0)  # after everything
+
+    assign_chunk_speakers(db_session)
+
+    assert speakers_by_index(db_session, video, "test_v1") == [["Nikhil Kamath"], []]
+    # the stored turns and the speaking time stay raw
+    stored = db_session.scalar(select(Diarization).where(Diarization.video_id == video.id))
+    assert [Turn.from_dict(d) for d in stored.turns] == turns
+    assert speaker_rows(db_session, video)["SPEAKER_00"].speaking_seconds == 19.4
+
+
+def test_a_longer_merge_gap_can_be_chosen(db_session, tmp_path):
+    video = transcribed(db_session, "a")
+    give_audio(tmp_path, "a")
+    turns = [Turn(0.0, 10.0, "SPEAKER_00"), Turn(12.0, 20.0, "SPEAKER_00")]
+    diarize_videos(db_session, FakeDiarizer(turns, {}), tmp_path)
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath")
+    make_chunk(db_session, video, start=10.5, end=11.5)
+
+    assign_chunk_speakers(db_session)
+    assert speakers_by_index(db_session, video, "test_v1") == [[]]  # 2 s pause: not merged
+
+    assign_chunk_speakers(db_session, merge_gap=2.5)
+    assert speakers_by_index(db_session, video, "test_v1") == [["Nikhil Kamath"]]
+
+
+# ---------------------------------------------------------------- name_from_reference
+
+REFERENCE_TURNS = [
+    Turn(0.0, 40.0, "Nikhil Kamath"),
+    Turn(40.0, 60.0, "Guest One"),
+    Turn(60.0, 70.0, "Nikhil Kamath"),
+]
+
+
+def reference_for(youtube_id: str, turns=REFERENCE_TURNS) -> Reference:
+    return Reference(youtube_id, list(turns))
+
+
+def test_name_from_reference_stores_names_attribution_method_and_confidence(db_session, tmp_path):
+    video = diarized_video(db_session, tmp_path)
+
+    report = name_from_reference(db_session, reference_for("a"))
+
+    assert [(n.label, n.name) for n in report.named] == [
+        ("SPEAKER_00", "Nikhil Kamath"),
+        ("SPEAKER_01", "Guest One"),
+    ]
+    assert report.unmapped == []
+    rows = speaker_rows(db_session, video)
+    assert rows["SPEAKER_00"].person.name == "Nikhil Kamath"
+    assert (rows["SPEAKER_00"].attribution, rows["SPEAKER_00"].method) == ("verified", "manual")
+    assert rows["SPEAKER_00"].confidence == 1.0
+    assert rows["SPEAKER_01"].person.name == "Guest One"
+
+
+def test_confidence_is_the_persons_coverage_rounded(db_session, tmp_path):
+    video = diarized_video(db_session, tmp_path)
+    # the reference says Guest One also spoke 60-70 s, which pyannote gave to SPEAKER_00
+    turns = [Turn(0.0, 40.0, "Nikhil Kamath"), Turn(40.0, 70.0, "Guest One")]
+
+    name_from_reference(db_session, reference_for("a", turns))
+
+    rows = speaker_rows(db_session, video)
+    # Guest One: 30 s of speech minus 0.5 s collar at 40 s and 0.25 s at 70 s, 19.5 s match
+    assert rows["SPEAKER_01"].confidence == round(rows["SPEAKER_01"].confidence, 3)
+    assert 0.6 < rows["SPEAKER_01"].confidence < 0.7
+
+
+def test_voice_profile_is_the_mean_of_normalised_embeddings_across_videos(db_session, tmp_path):
+    a = transcribed(db_session, "a")
+    b = transcribed(db_session, "b")
+    give_audio(tmp_path, "a", "b")
+    diarize_videos(
+        db_session,
+        FakeDiarizer(TURNS, {"SPEAKER_00": [3.0, 0.0, 0.0], "SPEAKER_01": [0.0, 1.0, 0.0]}),
+        tmp_path,
+        video_ids=[a.id],
+    )
+    diarize_videos(
+        db_session,
+        FakeDiarizer(TURNS, {"SPEAKER_00": [0.0, 4.0, 0.0], "SPEAKER_01": [0.0, 0.0, 1.0]}),
+        tmp_path,
+        video_ids=[b.id],
+    )
+
+    name_from_reference(db_session, reference_for("a"))
+    nikhil = db_session.scalar(select(Person).where(Person.name == "Nikhil Kamath"))
+    assert (nikhil.voice_samples, [round(x, 6) for x in nikhil.voice_embedding]) == (1, [1, 0, 0])
+
+    name_from_reference(db_session, reference_for("b"))
+    db_session.refresh(nikhil)
+    assert nikhil.voice_samples == 2
+    assert [round(x, 6) for x in nikhil.voice_embedding] == [0.5, 0.5, 0.0]
+    guest = db_session.scalar(select(Person).where(Person.name == "Guest One"))
+    assert [round(x, 6) for x in guest.voice_embedding] == [0.0, 0.5, 0.5]
+
+
+def test_name_from_reference_is_idempotent(db_session, tmp_path):
+    video = diarized_video(db_session, tmp_path)
+
+    name_from_reference(db_session, reference_for("a"))
+    name_from_reference(db_session, reference_for("a"))
+
+    people = db_session.scalars(select(Person).order_by(Person.name)).all()
+    assert [(p.name, p.voice_samples) for p in people] == [("Guest One", 1), ("Nikhil Kamath", 1)]
+    assert [round(x, 6) for x in people[1].voice_embedding] == [1, 0, 0]
+    assert speaker_rows(db_session, video)["SPEAKER_00"].person.name == "Nikhil Kamath"
+
+
+def test_unmapped_labels_stay_unknown_and_lose_an_old_manual_name(db_session, tmp_path):
+    video = transcribed(db_session, "a")
+    give_audio(tmp_path, "a")
+    turns = [*TURNS, Turn(80.0, 90.0, "SPEAKER_02")]
+    diarize_videos(
+        db_session,
+        FakeDiarizer(turns, {**EMBEDDINGS, "SPEAKER_02": [0.0, 0.0, 1.0]}),
+        tmp_path,
+    )
+    name_label(db_session, video, "SPEAKER_02", "Wrong Person")  # an earlier mistake
+
+    report = name_from_reference(db_session, reference_for("a"))
+
+    assert report.unmapped == ["SPEAKER_02"]
+    row = speaker_rows(db_session, video)["SPEAKER_02"]
+    assert (row.person, row.attribution, row.method, row.confidence) == (
+        None,
+        "unknown",
+        None,
+        None,
+    )
+    wrong = db_session.scalar(select(Person).where(Person.name == "Wrong Person"))
+    assert (wrong.voice_samples, wrong.voice_embedding) == (0, None)
+
+
+def test_name_from_reference_tags_the_chunks(db_session, tmp_path):
+    video = diarized_video(db_session, tmp_path)
+    seed_chunks(db_session, video)
+    assert speakers_by_index(db_session, video, "test_v1") == [[], [], []]
+
+    report = name_from_reference(db_session, reference_for("a"))
+
+    assert report.chunks_tagged == 2
+    assert speakers_by_index(db_session, video, "test_v1") == [
+        ["Nikhil Kamath"],
+        ["Nikhil Kamath", "Guest One"],
+        [],
+    ]
+
+
+def test_name_from_reference_needs_a_diarized_video(db_session):
+    transcribed(db_session, "a")
+    with pytest.raises(NamingError, match="not diarized"):
+        name_from_reference(db_session, reference_for("a"))
+    with pytest.raises(NamingError, match="not in the database"):
+        name_from_reference(db_session, reference_for("zzz"))
+
+
+def test_cli_name_prints_one_line_per_mapping(db_session, tmp_path, monkeypatch):
+    video = diarized_video(db_session, tmp_path)
+    seed_chunks(db_session, video)
+    ref = tmp_path / "ref.json"
+    ref.write_text(
+        json.dumps({"video_id": "a", "turns": [t.to_dict() for t in REFERENCE_TURNS]}),
+        encoding="utf-8",
+    )
+
+    @contextmanager
+    def fake_session():
+        yield db_session
+
+    monkeypatch.setattr(cli, "open_session", fake_session)
+
+    result = CliRunner().invoke(cli.app, ["speakers", "name", "--from-reference", str(ref)])
+
+    assert result.exit_code == 0, result.output
+    assert result.output == (
+        "SPEAKER_00 -> Nikhil Kamath (coverage 1.00)\n"
+        "SPEAKER_01 -> Guest One (coverage 1.00)\n"
+        "chunks_tagged=2\n"
+    )
+
+    bad = CliRunner().invoke(cli.app, ["speakers", "name", "--from-reference", str(tmp_path / "x")])
+    assert bad.exit_code == 1

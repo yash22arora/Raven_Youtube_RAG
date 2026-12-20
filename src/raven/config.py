@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     embedding_model: str = "text-embedding-3-small"
 
+    # Phase 2: Hugging Face token for the pyannote models (optional until you diarize)
+    hf_token: str = ""
+    audio_dir: str = "data/audio"
+
 
 @lru_cache
 def get_settings() -> Settings:

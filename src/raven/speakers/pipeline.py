@@ -1,0 +1,358 @@
+"""Database orchestration for speakers: audio -> diarization -> speakers on chunks.
+
+Same shape as raven.ingest.pipeline: one stage per function, one commit per video, idempotent,
+and the outside world (audio source, diarizer) passed in so the tests use fakes.
+
+Naming people: every label starts as 'unknown' with no person. `name_from_reference` names the
+labels of one video from a human-annotated reference (attribution 'verified', method 'manual')
+and builds each person's voice profile. LLM proposals and voice matching come later (Phase 2c).
+
+Rules (the tests check them):
+
+    T1. Turns are smoothed when they are READ (`video_turns`: merge_turns, MERGE_GAP_SECONDS),
+        never when they are stored. `diarizations.turns` stays pyannote's raw output, and
+        `video_speakers.speaking_seconds` is computed from the raw turns (real speech time).
+    V1. A person's voice profile is the mean of the L2-normalised embeddings of ALL their
+        verified `video_speakers` rows that have an embedding; `voice_samples` is how many rows
+        went in. It is recomputed from the rows, so re-running never double counts.
+
+    S1. A chunk lists a label only when it has a person AND attribution is not 'unknown', shown
+        by the person's name. Everything else is left out, never shown as a name or as
+        "SPEAKER_00". The order is speakers_for_span's (most speaking time first), and a person
+        who owns two labels is listed once.
+"""
+
+import logging
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from raven.models import (
+    Diarization,
+    Person,
+    Transcript,
+    TranscriptChunk,
+    Video,
+    VideoSpeaker,
+)
+from raven.speakers.diarize import Diarizer
+from raven.speakers.evaluate import score_diarization
+from raven.speakers.reference import Reference
+from raven.speakers.turns import MERGE_GAP_SECONDS, Turn, merge_turns, speakers_for_span
+from raven.youtube.audio import AudioFetchError, AudioSource
+from raven.youtube.transcripts import TranscriptBlocked
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class AudioReport:
+    downloaded: int = 0
+    existing: int = 0  # the file was already there
+    failed: int = 0
+    blocked: bool = False
+
+
+@dataclass
+class DiarizeReport:
+    videos: int = 0
+    speakers: int = 0  # labels stored
+    missing_audio: int = 0  # candidates without an audio file (run fetch-audio)
+
+
+@dataclass
+class SpeakerReport:
+    videos: int = 0
+    chunks_tagged: int = 0  # chunks that got at least one speaker
+
+
+@dataclass
+class NamedLabel:
+    label: str
+    name: str
+    coverage: float  # share of the person's reference speech given to this label
+
+
+@dataclass
+class NamingReport:
+    video: str  # YouTube video id
+    named: list[NamedLabel]
+    unmapped: list[str]  # labels left unknown
+    chunks_tagged: int = 0
+
+
+class NamingError(RuntimeError):
+    """The reference cannot be applied (video unknown or not diarized)."""
+
+
+def audio_path(audio_dir: Path, video: Video) -> Path:
+    return audio_dir / f"{video.youtube_video_id}.flac"
+
+
+def fetch_audio(
+    session: Session,
+    source: AudioSource,
+    audio_dir: Path,
+    video_ids: Sequence[int] | None = None,
+    limit: int | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    delay_seconds: float = 2.0,
+) -> AudioReport:
+    """Download audio for videos that have a transcript and no diarization yet, newest first.
+
+    A file already on disk counts as `existing` and costs no request. AudioFetchError marks
+    only that video as failed; TranscriptBlocked stops the run. `limit` caps the videos tried.
+    `video_ids` are database ids (videos.id), not YouTube ids.
+    """
+    query = (
+        select(Video)
+        .where(
+            Video.id.in_(select(Transcript.video_id)),
+            Video.id.not_in(select(Diarization.video_id)),
+        )
+        .order_by(Video.published_at.desc(), Video.id)
+    )
+    if video_ids is not None:
+        query = query.where(Video.id.in_(video_ids))
+    if limit is not None:
+        query = query.limit(limit)
+    report = AudioReport()
+    requests = 0
+    for video in list(session.scalars(query)):
+        if audio_path(audio_dir, video).exists():
+            report.existing += 1
+            continue
+        if requests > 0 and delay_seconds > 0:
+            sleep(delay_seconds)
+        requests += 1
+        try:
+            source.download(video.youtube_video_id, audio_dir)
+        except TranscriptBlocked as exc:
+            log.warning("blocked by YouTube on %s: %s", video.youtube_video_id, exc)
+            report.blocked = True
+            return report
+        except AudioFetchError as exc:
+            log.warning("no audio for %s: %s", video.youtube_video_id, exc)
+            report.failed += 1
+        except Exception:
+            log.exception("failed to fetch audio for %s", video.youtube_video_id)
+            report.failed += 1
+        else:
+            report.downloaded += 1
+    return report
+
+
+def diarize_videos(
+    session: Session,
+    diarizer: Diarizer,
+    audio_dir: Path,
+    video_ids: Sequence[int] | None = None,
+    redo: bool = False,
+) -> DiarizeReport:
+    """Diarize every video that has audio and no diarization yet, one commit per video.
+
+    Stores the turns (`diarizations`) and one `video_speakers` row per label with its voice
+    embedding and speaking seconds (the sum of that label's turn durations). With `redo`, videos
+    that already have a diarization are done again: the turns are replaced and every label goes
+    back to unknown (no person). Label ids are only comparable within one run, so an old name
+    could end up on a different voice; naming runs again instead (a voice match restores known
+    people). A vanished label's row is removed.
+    Candidates are videos with a transcript; those without an audio file are counted in
+    `missing_audio`. `video_ids` are database ids (videos.id), not YouTube ids.
+    """
+    query = select(Video).where(Video.id.in_(select(Transcript.video_id))).order_by(Video.id)
+    if video_ids is not None:
+        query = query.where(Video.id.in_(video_ids))
+    report = DiarizeReport()
+    for video in list(session.scalars(query)):
+        existing = session.scalar(select(Diarization).where(Diarization.video_id == video.id))
+        if existing is not None and not redo:
+            continue
+        path = audio_path(audio_dir, video)
+        if not path.exists():
+            report.missing_audio += 1
+            continue
+        result = diarizer.diarize(path)
+
+        seconds: dict[str, float] = {}
+        for turn in result.turns:
+            seconds[turn.label] = seconds.get(turn.label, 0.0) + (turn.end - turn.start)
+        turns = [t.to_dict() for t in result.turns]
+        if existing is None:
+            session.add(Diarization(video_id=video.id, model=result.model, turns=turns))
+        else:
+            existing.model = result.model
+            existing.turns = turns
+        rows = {
+            r.label: r
+            for r in session.scalars(select(VideoSpeaker).where(VideoSpeaker.video_id == video.id))
+        }
+        for label, row in rows.items():
+            if label not in seconds:
+                session.delete(row)
+        for label, total in seconds.items():
+            row = rows.get(label)
+            if row is None:
+                row = VideoSpeaker(video_id=video.id, label=label)
+                session.add(row)
+            row.embedding = result.embeddings.get(label)
+            row.speaking_seconds = round(total, 3)
+            row.person_id, row.attribution, row.method, row.confidence = None, "unknown", None, None
+        session.commit()
+        report.videos += 1
+        report.speakers += len(seconds)
+    return report
+
+
+def display_names(session: Session, video_id: int) -> dict[str, str]:
+    """label -> name for the labels that may be shown (S1)."""
+    names: dict[str, str] = {}
+    for row in session.scalars(select(VideoSpeaker).where(VideoSpeaker.video_id == video_id)):
+        if row.person is not None and row.attribution != "unknown":
+            names[row.label] = row.person.name
+    return names
+
+
+def speaker_names_for_span(
+    turns: Sequence[Turn], names: dict[str, str], start: float, end: float
+) -> list[str]:
+    """The names to store on a chunk spanning [start, end] (S1)."""
+    result: list[str] = []
+    for label in speakers_for_span(turns, start, end):
+        name = names.get(label)
+        if name is not None and name not in result:
+            result.append(name)
+    return result
+
+
+def video_turns(diarization: Diarization, merge_gap: float = MERGE_GAP_SECONDS) -> list[Turn]:
+    """The turns to READ for a video: pyannote's raw turns with short pauses merged (T1)."""
+    return merge_turns([Turn.from_dict(d) for d in diarization.turns], merge_gap)
+
+
+def video_speaker_context(
+    session: Session, video_id: int, merge_gap: float = MERGE_GAP_SECONDS
+) -> tuple[list[Turn], dict[str, str]] | None:
+    """(smoothed turns, label -> name) for a diarized video, else None."""
+    diarization = session.scalar(select(Diarization).where(Diarization.video_id == video_id))
+    if diarization is None:
+        return None
+    return video_turns(diarization, merge_gap), display_names(session, video_id)
+
+
+def assign_chunk_speakers(
+    session: Session,
+    video_ids: Sequence[int] | None = None,
+    merge_gap: float = MERGE_GAP_SECONDS,
+) -> SpeakerReport:
+    """Set `speakers` on every chunk (all chunkers) of every diarized video, commit per video.
+
+    Re-running replaces the old values, so a new name shows up after naming. Videos without a
+    diarization are left alone. Turns are smoothed with `merge_gap` first (T1).
+    `video_ids` are database ids (videos.id), not YouTube ids.
+    """
+    query = select(Video).where(Video.id.in_(select(Diarization.video_id))).order_by(Video.id)
+    if video_ids is not None:
+        query = query.where(Video.id.in_(video_ids))
+    report = SpeakerReport()
+    for video in list(session.scalars(query)):
+        context = video_speaker_context(session, video.id, merge_gap)
+        assert context is not None
+        turns, names = context
+        for chunk in session.scalars(
+            select(TranscriptChunk).where(TranscriptChunk.video_id == video.id)
+        ):
+            chunk.speakers = speaker_names_for_span(
+                turns, names, chunk.start_seconds, chunk.end_seconds
+            )
+            report.chunks_tagged += bool(chunk.speakers)
+        session.commit()
+        report.videos += 1
+    return report
+
+
+def update_voice_profile(session: Session, person: Person) -> None:
+    """Rebuild the person's voice profile from their verified rows (V1)."""
+    rows = session.scalars(
+        select(VideoSpeaker)
+        .where(
+            VideoSpeaker.person_id == person.id,
+            VideoSpeaker.attribution == "verified",
+            VideoSpeaker.embedding.is_not(None),
+        )
+        .order_by(VideoSpeaker.id)
+    ).all()
+    unit = []
+    for row in rows:
+        v = np.asarray(row.embedding, dtype=float)
+        norm = np.linalg.norm(v)
+        if norm > 0:
+            unit.append(v / norm)
+    person.voice_embedding = [float(x) for x in np.mean(unit, axis=0)] if unit else None
+    person.voice_samples = len(unit)
+
+
+def name_from_reference(
+    session: Session, reference: Reference, merge_gap: float = MERGE_GAP_SECONDS
+) -> NamingReport:
+    """Name a video's speaker labels from a human reference, then tag its chunks.
+
+    The video's smoothed turns are scored against the reference; each label that maps to a
+    reference name gets that person (created if new), attribution 'verified', method 'manual' and
+    confidence = the person's coverage (rounded to 3). Labels that map to nobody go back to
+    unknown, losing an earlier manual name. Voice profiles of everyone touched are rebuilt (V1).
+    """
+    video = session.scalar(select(Video).where(Video.youtube_video_id == reference.video_id))
+    if video is None:
+        raise NamingError(f"video {reference.video_id!r} is not in the database")
+    diarization = session.scalar(select(Diarization).where(Diarization.video_id == video.id))
+    if diarization is None:
+        raise NamingError(f"video {reference.video_id!r} is not diarized (run `speakers diarize`)")
+    score = score_diarization(reference.turns, video_turns(diarization, merge_gap))
+    coverage = {s.name: s.coverage for s in score.speakers}
+
+    rows = {
+        r.label: r
+        for r in session.scalars(select(VideoSpeaker).where(VideoSpeaker.video_id == video.id))
+    }
+    touched: dict[int, Person] = {}
+    named: list[NamedLabel] = []
+    unmapped: list[str] = []
+    for label in sorted(rows):
+        row = rows[label]
+        name = score.mapping.get(label)
+        if name is None:
+            if row.person is not None:
+                touched[row.person.id] = row.person
+            if row.method == "manual":
+                row.person_id, row.attribution, row.method, row.confidence = (
+                    None,
+                    "unknown",
+                    None,
+                    None,
+                )
+            unmapped.append(label)
+            continue
+        person = session.scalar(select(Person).where(Person.name == name))
+        if person is None:
+            person = Person(name=name)
+            session.add(person)
+            session.flush()
+        if row.person is not None:
+            touched[row.person.id] = row.person
+        row.person_id, row.attribution, row.method = person.id, "verified", "manual"
+        row.confidence = round(coverage[name], 3)
+        touched[person.id] = person
+        named.append(NamedLabel(label, name, row.confidence))
+    session.flush()
+    session.expire_all()
+    for person in touched.values():
+        update_voice_profile(session, person)
+    session.commit()
+    tagged = assign_chunk_speakers(session, video_ids=[video.id], merge_gap=merge_gap)
+    return NamingReport(reference.video_id, named, unmapped, tagged.chunks_tagged)

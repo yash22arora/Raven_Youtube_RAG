@@ -14,7 +14,7 @@ whole process without re-deriving it. Each skill is a folder:
 |---|---|
 | `raven-setup` | set up or check a machine: Postgres, deps, keys, migrations, ffmpeg/deno, Hugging Face |
 | `raven-ingest` | add channels, discover videos, fetch captions + chapters, chunk, check stats |
-| `raven-speakers` | download audio, diarize with pyannote, see speakers per video |
+| `raven-speakers` | download audio, diarize with pyannote, name speakers from a human reference, score diarization |
 | `raven-chunk-benchmark` | run the chunking benchmark, audit the golden set, log an experiment |
 | `raven-db-queries` | look things up in the database (video ids, statuses, coverage) |
 | `raven-dev-workflow` | tests, lint, migrations, the phase loop, commits, keeping these skills current |

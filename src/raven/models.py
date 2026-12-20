@@ -9,6 +9,10 @@ transcripts        the RAW caption segments exactly as fetched (JSONB). Kept so 
                    re-chunk with a new strategy without hitting YouTube again.
 transcript_chunks  chunks produced by a named chunker. Several chunkers can coexist
                    (column `chunker`), which is how the Phase 1 comparison works.
+people             named speakers, with a voice profile (embedding) for matching across episodes
+diarizations       one per video: the speaker turns pyannote found (JSONB)
+video_speakers     one per (video, label): who a label is (person + attribution state), its voice
+                   embedding and speaking time
 chunk_claims       Phase 4: claim-level stance extraction (bullish/bearish/...)
 query_logs         every question, what was retrieved and what was answered (debugging + evals)
 embedding_cache    every text ever embedded, keyed by (model, sha256 of the text), so re-chunking
@@ -110,6 +114,7 @@ class TranscriptChunk(Base):
         CheckConstraint("start_seconds >= 0", name="ck_chunks_start_nonneg"),
         Index("ix_chunks_text_search", "text_search", postgresql_using="gin"),
         Index("ix_transcript_chunks_topics", "topics", postgresql_using="gin"),
+        Index("ix_transcript_chunks_speakers", "speakers", postgresql_using="gin"),
         Index(
             "ix_chunks_embedding_hnsw",
             "embedding",
@@ -129,12 +134,55 @@ class TranscriptChunk(Base):
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
     # Titles of the YouTube chapters this chunk overlaps, most-overlapped first ([] = none).
     topics: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=sql_text("'{}'"))
+    # Names of the people speaking in this chunk, most speaking time first ([] = unknown or no
+    # diarization). Only labels with a name and attribution != 'unknown' are listed.
+    speakers: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=sql_text("'{}'"))
     # 'simple' config = lowercase + split, no English stemming. Chosen because the corpus is
     # English + Hinglish: English stemming would mangle romanised Hindi words.
     text_search: Mapped[str] = mapped_column(
         TSVECTOR, Computed("to_tsvector('simple', text)", persisted=True)
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Person(Base):
+    __tablename__ = "people"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(Text, unique=True)
+    # Voice profile; no fixed size because it depends on the diarization model.
+    voice_embedding: Mapped[list[float] | None] = mapped_column(Vector())
+    voice_samples: Mapped[int] = mapped_column(Integer, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Diarization(Base):
+    __tablename__ = "diarizations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    video_id: Mapped[int] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"), unique=True)
+    model: Mapped[str] = mapped_column(String(128))
+    # [{"start": 0.0, "end": 12.4, "label": "SPEAKER_00"}, ...] (Turn.to_dict())
+    turns: Mapped[list[dict]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VideoSpeaker(Base):
+    __tablename__ = "video_speakers"
+    __table_args__ = (UniqueConstraint("video_id", "label", name="uq_video_speakers_video_label"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    video_id: Mapped[int] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"))
+    label: Mapped[str] = mapped_column(String(32))  # SPEAKER_00 ...
+    person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id", ondelete="SET NULL"))
+    # verified / probable / unknown; an 'unknown' voice is never shown with a name.
+    attribution: Mapped[str] = mapped_column(String(16), server_default="unknown")
+    method: Mapped[str | None] = mapped_column(String(16))  # manual / llm / voice
+    confidence: Mapped[float | None] = mapped_column(Float)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector())
+    speaking_seconds: Mapped[float] = mapped_column(Float, server_default="0")
+
+    person: Mapped[Person | None] = relationship()
 
 
 class ChunkClaim(Base):

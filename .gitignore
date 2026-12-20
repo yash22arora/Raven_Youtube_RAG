@@ -15,6 +15,9 @@ build/
 # Local data dumps (raw transcripts pulled for experiments)
 data/raw/
 
+# Downloaded audio for diarization (large)
+data/audio/
+
 # Stray folder from the planning session
 .notion_imgs/
 

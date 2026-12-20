@@ -24,7 +24,18 @@ from raven.ingest.pipeline import (
     fetch_transcripts,
     fetch_youtube_chapters,
 )
-from raven.models import Channel, Transcript, TranscriptChunk, Video
+from raven.models import Channel, Transcript, TranscriptChunk, Video, VideoSpeaker
+from raven.speakers.diarize import PyannoteDiarizer
+from raven.speakers.pipeline import (
+    NamingError,
+    assign_chunk_speakers,
+    diarize_videos,
+    fetch_audio,
+    name_from_reference,
+)
+from raven.speakers.reference import ReferenceFileError, load_reference
+from raven.speakers.turns import MERGE_GAP_SECONDS
+from raven.youtube.audio import YtDlpAudioSource
 from raven.youtube.chapters import YtDlpChapterSource
 from raven.youtube.data_api import ChannelNotFound, YouTubeApiError, YouTubeDataClient
 from raven.youtube.transcripts import YouTubeTranscriptApiSource
@@ -36,6 +47,8 @@ chunks_app = typer.Typer(help="Inspect chunks", no_args_is_help=True)
 app.add_typer(channels_app, name="channels")
 app.add_typer(ingest_app, name="ingest")
 bench_app = typer.Typer(help="Benchmarks", no_args_is_help=True)
+speakers_app = typer.Typer(help="Phase 2: audio, diarization, speakers", no_args_is_help=True)
+app.add_typer(speakers_app, name="speakers")
 app.add_typer(chunks_app, name="chunks")
 app.add_typer(bench_app, name="bench")
 
@@ -363,6 +376,175 @@ def chunks_show(
         span = f"{format_timestamp(c.start_seconds)}\u2013{format_timestamp(c.end_seconds)}"
         typer.echo(f"[#{c.chunk_index}  {span}  {c.token_count} tok]  {c.text}")
         typer.echo(f"    {youtube_timestamp_url(video_id, c.start_seconds)}\n")
+
+
+def _video_db_ids(session: Session, youtube_ids: list[str] | None) -> list[int]:
+    query = select(Video.id).order_by(Video.id)
+    if youtube_ids:
+        query = query.where(Video.youtube_video_id.in_(youtube_ids))
+    return list(session.scalars(query))
+
+
+@speakers_app.command("fetch-audio")
+def speakers_fetch_audio(
+    video: Annotated[
+        list[str] | None, typer.Option(help="YouTube video id (repeatable; default: all videos)")
+    ] = None,
+    limit: Annotated[int | None, typer.Option(help="Max videos to try this run")] = None,
+    delay: Annotated[float, typer.Option(help="Seconds between YouTube requests")] = 2.0,
+) -> None:
+    """Download audio (16 kHz mono FLAC) of videos with a transcript and no diarization."""
+    logging.basicConfig(level=logging.WARNING)
+    with open_session() as session:
+        r = fetch_audio(
+            session,
+            YtDlpAudioSource(),
+            Path(get_settings().audio_dir),
+            video_ids=_video_db_ids(session, video),
+            limit=limit,
+            delay_seconds=delay,
+        )
+    typer.echo(f"downloaded={r.downloaded} existing={r.existing} failed={r.failed}")
+    if r.blocked:
+        typer.echo(
+            "\nYouTube is blocking requests from this IP address, so the run was stopped. "
+            "Retry later, or run this from a home connection (cloud and VPN IPs are usually "
+            "blocked).",
+            err=True,
+        )
+        raise typer.Exit(2)
+
+
+@speakers_app.command("diarize")
+def speakers_diarize(
+    video: Annotated[
+        list[str] | None, typer.Option(help="YouTube video id (repeatable; default: all videos)")
+    ] = None,
+    redo: Annotated[
+        bool, typer.Option(help="Diarize again videos that already have turns")
+    ] = False,
+) -> None:
+    """Find who speaks when (pyannote, runs locally), then put speakers on the chunks."""
+    settings = get_settings()
+    try:
+        import pyannote.audio  # noqa: F401
+        import soundfile  # noqa: F401
+    except ImportError as exc:
+        typer.echo(
+            "pyannote.audio is not installed. Run: uv sync --extra diarize\n"
+            "Then, once: create a read token at huggingface.co/settings/tokens, accept the model "
+            "terms at huggingface.co/pyannote/speaker-diarization-community-1, and put the "
+            "token in .env as HF_TOKEN. See docs/guides/phase-2.md.",
+            err=True,
+        )
+        raise typer.Exit(1) from exc
+    with open_session() as session:
+        ids = _video_db_ids(session, video)
+        r = diarize_videos(
+            session,
+            PyannoteDiarizer(token=settings.hf_token or None),
+            Path(settings.audio_dir),
+            video_ids=ids,
+            redo=redo,
+        )
+        s = assign_chunk_speakers(session, video_ids=ids)
+    typer.echo(f"diarized={r.videos} speakers={r.speakers} missing_audio={r.missing_audio}")
+    typer.echo(f"chunks_tagged={s.chunks_tagged} (videos={s.videos})")
+    if r.missing_audio:
+        typer.echo("some videos have no audio yet: run `raven speakers fetch-audio`", err=True)
+
+
+@speakers_app.command("show")
+def speakers_show(
+    video: Annotated[
+        list[str] | None, typer.Option(help="YouTube video id (repeatable; default: all videos)")
+    ] = None,
+) -> None:
+    """Per video: the speaker labels, speaking time and who they are (if known)."""
+    with open_session() as session:
+        ids = _video_db_ids(session, video)
+        for v in session.scalars(select(Video).where(Video.id.in_(ids)).order_by(Video.id)):
+            rows = session.scalars(
+                select(VideoSpeaker)
+                .where(VideoSpeaker.video_id == v.id)
+                .order_by(VideoSpeaker.speaking_seconds.desc(), VideoSpeaker.label)
+            ).all()
+            if not rows and video is None:
+                continue
+            typer.echo(v.title)
+            for row in rows:
+                who = row.attribution
+                if row.person is not None and row.attribution != "unknown":
+                    who = f"{row.person.name}  {row.attribution}  {row.method or '-'}"
+                typer.echo(
+                    f"  {row.label}  {format_timestamp(row.speaking_seconds)} speaking  {who}"
+                )
+            if not rows:
+                typer.echo("  (not diarized)")
+
+
+@speakers_app.command("name")
+def speakers_name(
+    from_reference: Annotated[
+        Path,
+        typer.Option(
+            "--from-reference", help="Human-annotated episode (JSON, see bench/diarization/)"
+        ),
+    ],
+    merge_gap: Annotated[
+        float, typer.Option(help="Join same-speaker turns separated by at most this many seconds")
+    ] = MERGE_GAP_SECONDS,
+) -> None:
+    """Name a video's speakers from a human reference, build voice profiles, tag the chunks."""
+    try:
+        reference = load_reference(from_reference)
+    except ReferenceFileError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    with open_session() as session:
+        try:
+            r = name_from_reference(session, reference, merge_gap)
+        except NamingError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+    for n in r.named:
+        typer.echo(f"{n.label} -> {n.name} (coverage {n.coverage:.2f})")
+    if r.unmapped:
+        typer.echo(f"unmapped (left unknown): {', '.join(r.unmapped)}")
+    typer.echo(f"chunks_tagged={r.chunks_tagged}")
+
+
+@bench_app.command("diarization")
+def bench_diarization(
+    reference_dir: Annotated[
+        Path, typer.Option(help="Folder of human-annotated episodes (*.json)")
+    ] = Path("bench/diarization"),
+    merge_gap: Annotated[
+        float, typer.Option(help="Join same-speaker turns separated by at most this many seconds")
+    ] = MERGE_GAP_SECONDS,
+    out: Annotated[Path, typer.Option(help="Where to write the reports")] = Path("bench/results"),
+) -> None:
+    """Score pyannote's turns (raw and smoothed) against the human references."""
+    from raven.bench.diarization import (
+        load_references,
+        render_text,
+        run_diarization_benchmark,
+        write_report,
+    )
+
+    try:
+        references = load_references(reference_dir)
+    except ReferenceFileError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    if not references:
+        typer.echo(f"no reference files (*.json) in {reference_dir}", err=True)
+        raise typer.Exit(1)
+    with open_session() as session:
+        result = run_diarization_benchmark(session, references, merge_gap)
+    md_path, json_path = write_report(result, out)
+    typer.echo(render_text(result))
+    typer.echo(f"\nreport: {md_path}\njson:   {json_path}")
 
 
 @bench_app.command("chunkers")

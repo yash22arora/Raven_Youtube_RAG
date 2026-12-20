@@ -18,8 +18,14 @@ COMMANDS = [
     ["ingest", "export-transcripts"],
     ["chunks"],
     ["chunks", "show"],
+    ["speakers"],
+    ["speakers", "fetch-audio"],
+    ["speakers", "diarize"],
+    ["speakers", "show"],
+    ["speakers", "name"],
     ["bench"],
     ["bench", "chunkers"],
+    ["bench", "diarization"],
 ]
 
 
