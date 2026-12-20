@@ -1,0 +1,41 @@
+---
+name: raven-ingest
+description: Run Raven's Phase 1 ingestion: add YouTube channels, discover long videos, fetch captions (and YouTube chapters), chunk with pause_v1, attach chapter topics, check stats. Use when adding channels or videos to the corpus, or refreshing it.
+---
+
+# Raven ingestion
+
+Order matters; every step is idempotent and commits per video, so re-running is safe.
+
+## Steps
+
+```bash
+uv run raven channels add @handle [@handle2 ...]       # 1. register channels (handle or UC... id)
+uv run raven ingest discover --max-videos 20           # 2. newest LONG videos per channel (Shorts skipped)
+uv run raven ingest transcripts --limit 10             # 3. captions + YouTube chapters (yt-dlp) for new videos
+uv run raven ingest chunk --chunker pause_v1           # 4. chunk (pause_v1 is the default/winner)
+uv run raven ingest chapters --fetch-missing --show    # 5. chapters -> chunk topics (asks YouTube for missing ones)
+uv run raven ingest stats                              # 6. check counts per channel and chunker
+```
+
+`scripts/ingest_channel.sh @handle [max_videos]` runs 1-6 for one channel with small, safe limits.
+
+## Rules that matter
+
+- **Run from a home connection.** Cloud/VPN IPs are blocked by YouTube.
+- **A block stops the run (exit code 2)** and leaves videos `pending`. Do not retry in a loop and
+  do not work around the block (no proxies). Wait, then re-run with a smaller `--limit`.
+- Keep batches small (`--limit 10`); YouTube flagged this IP before.
+- `ingest chunk` for a semantic chunker costs OpenAI embeddings (cached in `embedding_cache`);
+  pause/time-window chunkers are free. Use `--rechunk` only to replace existing chunks.
+- Chapter priority: description first, then YouTube's own chapters (`chapters_source`:
+  description / youtube / none / NULL = not asked yet).
+
+## Good output
+
+- transcripts: `fetched=N unavailable=N failed=N`
+- chapters: `youtube: checked=N found=N none=N failed=N` then
+  `videos=N with_chapters=N chunks_tagged=N (description=N youtube=N)`
+- stats: per channel `videos=N {'fetched': ...}` and chunks per chunker
+
+Details, all options and troubleshooting: `references/commands.md`, `references/troubleshooting.md`.

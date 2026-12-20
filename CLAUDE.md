@@ -5,8 +5,10 @@ chunking and retrieval in depth, so these rules matter more than speed.
 
 ## Never
 
-- Never implement code marked `# TODO(yash)`. Write the guide for it instead (see below).
-- Never commit or push. Propose the files and the commit message; Yash approves.
+- Never implement code marked `# TODO(yash)` unless Yash asks you to. Write the guide for it instead (see below).
+- Never commit or push without Yash's approval in that message. Propose the files and the commit
+  message first; commit with Yash as author
+  (`Yashvardhan Arora <72307157+yash22arora@users.noreply.github.com>`).
 - Never edit an existing migration. Add a new one.
 - Never call YouTube or OpenAI from tests. Put them behind an interface and use fakes or the
   recorded fixtures in `tests/fixtures/`.
@@ -31,4 +33,17 @@ chunking and retrieval in depth, so these rules matter more than speed.
 
 ## Commands
 
-`make up`, `make migrate`, `make test`, `make test-unit`, `make lint`, `make api`, `make doctor`.
+`docker compose up -d --wait` (Postgres), `uv sync` (`--extra diarize` for Phase 2),
+`uv run alembic upgrade head`, `uv run pytest -q`, `uv run ruff check . && uv run ruff format --check .`,
+`uv run raven doctor`. Everything else is in the skills below.
+
+## Skills: runbooks for repeatable tasks (keep them current)
+
+`skills/` (linked as `.claude/skills` so Claude Code loads them) holds one folder per repeatable process (`SKILL.md` + `scripts/` + `references/`):
+`raven-setup`, `raven-ingest`, `raven-speakers`, `raven-chunk-benchmark`, `raven-db-queries`,
+`raven-dev-workflow`. Use them instead of re-deriving commands.
+
+**Always update them in the same change** whenever a CLI command, option, default or output, a
+pipeline step or its order, a table/column (migration), or a workflow rule changes, and add a
+new skill when a new repeatable process appears. `raven-dev-workflow` has the checklist of what
+to update for each kind of change. A change is not done until its skill is current.
