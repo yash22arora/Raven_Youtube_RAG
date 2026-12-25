@@ -52,7 +52,7 @@ class FakeAudio:
         self.calls.append(video_id)
         if video_id in self.script:
             raise self.script[video_id]
-        path = out_dir / f"{video_id}.flac"
+        path = out_dir / f"{video_id}.mp3"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"fLaC")
         return path
@@ -79,7 +79,7 @@ def transcribed(session: Session, youtube_id: str, title: str = "A podcast") -> 
 def give_audio(audio_dir: Path, *ids: str) -> None:
     audio_dir.mkdir(parents=True, exist_ok=True)
     for i in ids:
-        (audio_dir / f"{i}.flac").write_bytes(b"fLaC")
+        (audio_dir / f"{i}.mp3").write_bytes(b"ID3")
 
 
 def speaker_rows(session: Session, video: Video) -> dict[str, VideoSpeaker]:
@@ -124,7 +124,7 @@ def test_fetch_audio_only_for_transcripts_without_diarization(db_session, tmp_pa
 
     assert (report.downloaded, report.existing, report.failed, report.blocked) == (1, 0, 0, False)
     assert source.calls == ["a"]
-    assert (tmp_path / "a.flac").exists()
+    assert (tmp_path / "a.mp3").exists()
 
 
 def test_fetch_audio_existing_file_is_not_requested(db_session, tmp_path):
@@ -197,7 +197,7 @@ def test_diarize_stores_turns_and_one_row_per_label(db_session, tmp_path):
     report = diarize_videos(db_session, diarizer, tmp_path)
 
     assert (report.videos, report.speakers, report.missing_audio) == (1, 2, 0)
-    assert diarizer.calls == [tmp_path / "a.flac"]
+    assert diarizer.calls == [tmp_path / "a.mp3"]
     stored = db_session.scalar(select(Diarization).where(Diarization.video_id == video.id))
     assert stored.model == "fake-model"
     assert [Turn.from_dict(d) for d in stored.turns] == TURNS
@@ -223,6 +223,35 @@ def test_diarize_skips_done_videos_and_counts_missing_audio(db_session, tmp_path
     assert (report.videos, report.missing_audio) == (0, 1)
 
 
+def test_diarize_reads_flac_downloaded_before_the_mp3_switch(db_session, tmp_path):
+    transcribed(db_session, "a")
+    (tmp_path / "a.flac").write_bytes(b"fLaC")
+    diarizer = FakeDiarizer()
+
+    diarize_videos(db_session, diarizer, tmp_path)
+
+    assert diarizer.calls == [tmp_path / "a.flac"]
+
+
+def test_delete_audio_removes_the_file_only_after_storing(db_session, tmp_path):
+    video = transcribed(db_session, "a")
+    give_audio(tmp_path, "a")
+
+    report = diarize_videos(db_session, FakeDiarizer(), tmp_path, delete_audio=True)
+
+    assert report.audio_deleted == 1
+    assert not (tmp_path / "a.mp3").exists()
+    assert db_session.scalar(select(Diarization).where(Diarization.video_id == video.id))
+
+
+def test_audio_is_kept_by_default(db_session, tmp_path):
+    transcribed(db_session, "a")
+    give_audio(tmp_path, "a")
+    report = diarize_videos(db_session, FakeDiarizer(), tmp_path)
+    assert report.audio_deleted == 0
+    assert (tmp_path / "a.mp3").exists()
+
+
 def test_diarize_ignores_videos_without_transcript(db_session, tmp_path):
     make_video(db_session, make_channel(db_session))
     report = diarize_videos(db_session, FakeDiarizer(), tmp_path)
@@ -238,7 +267,7 @@ def test_diarize_video_ids_filter(db_session, tmp_path):
     report = diarize_videos(db_session, diarizer, tmp_path, video_ids=[a.id])
 
     assert report.videos == 1
-    assert diarizer.calls == [tmp_path / "a.flac"]
+    assert diarizer.calls == [tmp_path / "a.mp3"]
 
 
 def test_redo_resets_names_because_labels_can_move(db_session, tmp_path):

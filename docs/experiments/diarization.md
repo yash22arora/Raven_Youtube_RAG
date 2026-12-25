@@ -61,3 +61,47 @@ share of the label that really is them.
 
 **Next:** name this episode's voices from the reference (verified), which also creates the first
 voice profiles; annotate a second episode with two people in one room to test the harder case.
+
+## Exp 2: three episodes, MP3 audio (25 Dec 2026)
+
+**Setup**
+- Two more episodes annotated by me, both fetched as the new 48 kbps mono MP3:
+  - "Do You Need Marriage to Be Happy? | Ranbir Kapoor, KL Rahul & More | Stitch'd"
+    (`5WOTYJKKits`, 33.9 min, 122 turns, 13 people incl. a narrator).
+  - "From Ghaziabad to Silicon Valley: Nikhil Kamath x Nikesh Arora | People by WTF | Ep. 11"
+    (`vPvnzWoK24Q`, 82.2 min, 146 turns): **two people in one studio**, the harder case.
+- Same settings: `community-1`, merge gap 1.0 s, collar 0.25 s.
+  Report: `bench/results/20261225-150546_diarization.md`.
+
+**Result**
+
+| episode | people | raw DER | merged DER | missed | false alarm | confusion |
+|---|---|---|---|---|---|---|
+| CoolKWgGMiE (Stitch'd, AI) | 10 | 0.173 | **0.097** | 0.066 | 0.018 | 0.014 |
+| 5WOTYJKKits (Stitch'd, marriage) | 13 | 0.231 | **0.150** | 0.097 | 0.023 | 0.030 |
+| vPvnzWoK24Q (2 people, one studio) | 3 | 0.173 | **0.083** | 0.055 | 0.010 | 0.018 |
+
+Nikhil Kamath across the three (coverage / purity): 0.88 / 0.94, 0.82 / 0.87, 0.87 / 0.94.
+
+**What I read from it**
+- **The merge gap holds up on new episodes.** Merging pauses <= 1 s cuts DER by 8-9 points
+  on every episode, and confusion stays low (1.4-3.0%). Missed speech is still the biggest part.
+- **The two-person studio episode is the best one (8.3%)**, though I expected it to be the
+  hardest: Nikesh Arora gets 0.94 coverage and 0.99 purity over 67 minutes. Two very different
+  voices with long turns are easy; the compilations, with many short clips, are harder.
+- **MP3 at 48 kbps works**: no drop compared with the FLAC episode. Disk: 12 MB for 34 min and
+  30 MB for 82 min (about 21 MB/hour) vs 98 MB for 44 min as FLAC.
+- **Nikhil is consistently the weakest main speaker** (coverage 0.82-0.88, purity 0.87-0.94):
+  short questions and interjections, often overlapping the guest. That is exactly the part
+  `turns_v1` and `exchanges` depend on (the question), so question detection must tolerate
+  ~10-15% of his speech landing on the wrong label or none.
+- **Very short speakers are lost.** In 5WOTYJKKits, two people with a few seconds each (Irfan
+  Razack, Shantanu Deshpandey) got no label, and Badshah (0.8 min) is at 0.70 coverage /
+  0.74 purity. Anything under ~1 minute is unreliable; fine for retrieval, worth knowing.
+- **Narrator naming is inconsistent across files** ("AI Narrator" vs "Narrator"). The same
+  name must mean the same voice, or voice profiles merge different voices or split one.
+
+**Caveats:** three episodes, one annotator, all from Nikhil Kamath's channels.
+
+**Next:** fix narrator names; check that Nikhil's three voice samples are close to each other
+(voice matching across episodes); then exchanges and `turns_v1`.

@@ -1,8 +1,9 @@
 """Audio of a video through yt-dlp, for speaker diarization.
 
 The audio is only used to find out WHO speaks when (raven.speakers); the YouTube captions stay
-the text. So it is kept small: FLAC, 16 kHz, mono (what pyannote works on anyway), one file per
-video at `<out_dir>/<video_id>.flac`.
+the text. So it is kept small: MP3 at 48 kbps, 16 kHz, mono (pyannote works on 16 kHz mono
+anyway; YouTube's audio is already lossy, so a lossless copy gains nothing). About 22 MB per hour,
+one file per video at `<out_dir>/<video_id>.mp3`. Older downloads may be `.flac`; they still count.
 
 Needs ffmpeg installed (`brew install ffmpeg`). Recent yt-dlp may also need a JavaScript runtime
 to read YouTube (`brew install deno`).
@@ -14,14 +15,27 @@ video only).
 
 Rules (the tests check each one):
 
-    A1. A file already at `<out_dir>/<video_id>.flac` is returned as it is; yt-dlp is not called.
-    A2. Otherwise download the best audio and convert it to 16 kHz mono FLAC at that path.
+    A1. A file already at `<out_dir>/<video_id>.mp3` or `.flac` is returned as it is; yt-dlp is
+        not called.
+    A2. Otherwise download the best audio and convert it to 48 kbps, 16 kHz, mono MP3.
 """
 
 from pathlib import Path
 from typing import Any, Protocol
 
 from raven.youtube.transcripts import TranscriptBlocked
+
+AUDIO_EXTENSIONS = ("mp3", "flac")  # new downloads are mp3; flac from before Dec 2026 still counts
+MP3_KBPS = "48"
+
+
+def find_audio(out_dir: Path, video_id: str) -> Path | None:
+    """The audio file already downloaded for `video_id`, if any (A1)."""
+    for ext in AUDIO_EXTENSIONS:
+        path = out_dir / f"{video_id}.{ext}"
+        if path.exists():
+            return path
+    return None
 
 
 class AudioFetchError(Exception):
@@ -37,7 +51,7 @@ _BLOCK_HINTS = ("not a bot", "confirm you", "429", "Too Many Requests")
 
 
 class YtDlpAudioSource:
-    """Adapter over `yt-dlp` + ffmpeg: audio only, 16 kHz mono FLAC."""
+    """Adapter over `yt-dlp` + ffmpeg: audio only, 48 kbps 16 kHz mono MP3."""
 
     def __init__(self, ydl_class: Any | None = None) -> None:
         self._ydl_class = ydl_class
@@ -50,14 +64,21 @@ class YtDlpAudioSource:
         return self._ydl_class
 
     def download(self, video_id: str, out_dir: Path) -> Path:
-        target = out_dir / f"{video_id}.flac"
-        if target.exists():  # A1
-            return target
+        existing = find_audio(out_dir, video_id)
+        if existing is not None:  # A1
+            return existing
+        target = out_dir / f"{video_id}.mp3"
         out_dir.mkdir(parents=True, exist_ok=True)
         options = {
             "format": "bestaudio/best",
             "outtmpl": str(out_dir / f"{video_id}.%(ext)s"),
-            "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "flac"}],
+            "postprocessors": [
+                {
+                    "key": "FFmpegExtractAudio",
+                    "preferredcodec": "mp3",
+                    "preferredquality": MP3_KBPS,  # >= 10 means a bitrate in kbps
+                }
+            ],
             "postprocessor_args": {"extractaudio": ["-ar", "16000", "-ac", "1"]},
             "quiet": True,
             "no_warnings": True,

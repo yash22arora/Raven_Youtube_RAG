@@ -64,8 +64,8 @@ Face token, accept the terms of `pyannote/speaker-diarization-community-1`, put 
 uv run raven channels add @handle
 uv run raven ingest discover
 uv run raven ingest transcripts
-uv run raven speakers fetch-audio --limit 3     # audio to data/audio/ (stops on a YouTube block)
-uv run raven speakers diarize                   # turns + voice embeddings; tags chunks; --redo
+uv run raven speakers fetch-audio --limit 3     # 48 kbps mono mp3 to data/audio/ (stops on a YouTube block)
+uv run raven speakers diarize                   # turns + voice embeddings; tags chunks; --redo, --delete-audio
 uv run raven speakers show                      # labels, speaking time, names
 uv run raven speakers name --from-reference bench/diarization/VIDEO_ID.json   # names + voice profiles
 uv run raven bench diarization                  # DER / coverage / purity vs the human references

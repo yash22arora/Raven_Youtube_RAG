@@ -9,4 +9,6 @@
 | yt-dlp: ffmpeg / JavaScript runtime errors | `brew install ffmpeg deno` |
 | far more labels than people | normal for intros/music/clips; tiny labels have little speaking time. If big labels split one person, note it for the naming step |
 | pyannote output has no `speaker_diarization` / `speaker_embeddings` | pyannote API changed: fix `PyannoteDiarizer.diarize` in `src/raven/speakers/diarize.py` |
-| very slow | check it runs on `mps`; long episodes take 10-20 min per hour of audio |
+| very slow | check it runs on `mps`; the first episode took ~8 min for 44 min of audio incl. model load |
+| `soundfile` can't open the `.mp3` | needs libsndfile >= 1.1 (bundled with recent `soundfile` wheels): `uv sync --extra diarize --upgrade-package soundfile` |
+| disk filling up | `diarize --delete-audio`, or delete `data/audio/*.mp3` for diarized videos (only needed again for `--redo`) |

@@ -29,7 +29,7 @@ class FakeYDL:
         if self.error:
             raise self.error
         if self.write:
-            out = Path(self.options["outtmpl"].replace("%(ext)s", "flac"))
+            out = Path(self.options["outtmpl"].replace("%(ext)s", "mp3"))
             out.write_bytes(b"fLaC")
 
 
@@ -37,29 +37,32 @@ class DownloadError(Exception):  # same class name as yt_dlp.utils.DownloadError
     pass
 
 
-def test_download_asks_for_16khz_mono_flac(tmp_path):
+def test_download_asks_for_48kbps_16khz_mono_mp3(tmp_path):
     ydl = FakeYDL()
     got = YtDlpAudioSource(ydl_class=ydl).download("abc", tmp_path / "audio")
 
-    assert got == tmp_path / "audio" / "abc.flac"
+    assert got == tmp_path / "audio" / "abc.mp3"
     assert got.exists()
     assert ydl.urls == ["https://www.youtube.com/watch?v=abc"]
     opts = ydl.options
     assert opts["format"] == "bestaudio/best"
-    assert opts["postprocessors"] == [{"key": "FFmpegExtractAudio", "preferredcodec": "flac"}]
+    assert opts["postprocessors"] == [
+        {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "48"}
+    ]
     assert opts["postprocessor_args"] == {"extractaudio": ["-ar", "16000", "-ac", "1"]}
     assert opts["outtmpl"] == str(tmp_path / "audio" / "abc.%(ext)s")
     assert opts["quiet"] is True
     assert opts["noplaylist"] is True
 
 
-def test_existing_file_short_circuits(tmp_path):
-    (tmp_path / "abc.flac").write_bytes(b"fLaC")
+@pytest.mark.parametrize("ext", ["mp3", "flac"])  # flac: downloads from before the switch
+def test_existing_file_short_circuits(tmp_path, ext):
+    (tmp_path / f"abc.{ext}").write_bytes(b"audio")
     ydl = FakeYDL()
 
     got = YtDlpAudioSource(ydl_class=ydl).download("abc", tmp_path)
 
-    assert got == tmp_path / "abc.flac"
+    assert got == tmp_path / f"abc.{ext}"
     assert ydl.urls == []
 
 

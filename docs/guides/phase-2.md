@@ -25,8 +25,9 @@ person in another episode.
 
 We do not transcribe the audio again. The YouTube captions stay the text, so chunk timestamps and
 the chunking benchmark stay comparable with Phase 1, and diarization only adds the "who". The
-audio is used for diarization only, which is why it is kept small (16 kHz mono FLAC under
-`data/audio/`, gitignored). `raven.speakers.turns` joins the two: it decides which label goes
+audio is used for diarization only, which is why it is kept small (48 kbps, 16 kHz, mono MP3 under
+`data/audio/`, about 22 MB per hour, gitignored; `diarize --delete-audio` removes each file once
+its diarization is stored). `raven.speakers.turns` joins the two: it decides which label goes
 with which caption segment, or with which chunk.
 
 ## Labels are not names

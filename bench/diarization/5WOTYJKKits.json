@@ -1,0 +1,742 @@
+{
+  "schema_version": 1,
+  "video_id": "5WOTYJKKits",
+  "title": "Do You Need Marriage to Be Happy? | Ranbir Kapoor, KL Rahul & More | Stitch’d",
+  "url": "https://www.youtube.com/watch?v=5WOTYJKKits",
+  "duration": 2033.181,
+  "updated_at": "2026-12-21T13:57:01.959Z",
+  "turns": [
+    {
+      "end": 63.927,
+      "id": "8c59f0dc-4323-4ada-8991-9dfb34e9644f",
+      "label": "Narrator",
+      "start": 7.119
+    },
+    {
+      "end": 170.053,
+      "id": "2feb881a-8651-4c0d-80b5-c977d06e7a17",
+      "label": "Nirupa Shankar",
+      "start": 82.256
+    },
+    {
+      "end": 171.898,
+      "id": "df821718-3dde-4b18-a61e-1bb5df3d82a6",
+      "label": "Nikhil Kamath",
+      "start": 170.308
+    },
+    {
+      "end": 174.781,
+      "id": "0db584cf-71b3-4ac7-83ea-463da987910c",
+      "label": "Irfan Razack",
+      "start": 172.137
+    },
+    {
+      "end": 259.262,
+      "id": "1ed2485c-0932-439e-a7fd-fe2d24384287",
+      "label": "Nirupa Shankar",
+      "start": 174.901
+    },
+    {
+      "end": 264.149,
+      "id": "a0d130fa-b9ad-4a4f-96c2-a6762cef47e7",
+      "label": "Nikhil Kamath",
+      "start": 259.558
+    },
+    {
+      "end": 265.553,
+      "id": "e7dea7d2-b0a0-4370-83b9-0f5a3996c6ec",
+      "label": "Nirupa Shankar",
+      "start": 264.392
+    },
+    {
+      "end": 268.109,
+      "id": "751f385b-542e-40f5-a3b8-9295fb126ffe",
+      "label": "Nikhil Kamath",
+      "start": 265.813
+    },
+    {
+      "end": 275.258,
+      "id": "ac28aa91-1d32-478f-b6ad-ca87d1f48c27",
+      "label": "Nirupa Shankar",
+      "start": 268.284
+    },
+    {
+      "end": 280.39,
+      "id": "f34cd31d-fa06-47c3-a373-6039bb2e196e",
+      "label": "Nirupa Shankar",
+      "start": 275.397
+    },
+    {
+      "end": 288.317,
+      "id": "de727305-7ccb-4c54-96ea-edcc940cbfeb",
+      "label": "Nikhil Kamath",
+      "start": 282.976
+    },
+    {
+      "end": 292.384,
+      "id": "27231b6c-daa7-4980-bdad-30a0a1b59d8d",
+      "label": "Nikhil Kamath",
+      "start": 288.929
+    },
+    {
+      "end": 297.891,
+      "id": "c2ae670a-f3ca-43ac-af39-d8df91a15997",
+      "label": "Badshah",
+      "start": 296.65
+    },
+    {
+      "end": 305.574,
+      "id": "18d739d3-0d0b-4d53-abaa-9b0b54fa88b4",
+      "label": "Nikhil Kamath",
+      "start": 298.58
+    },
+    {
+      "end": 308.976,
+      "id": "9e2839cc-04ee-47a3-a1e8-6299cbe555cf",
+      "label": "Nikhil Kamath",
+      "start": 305.868
+    },
+    {
+      "end": 313.661,
+      "id": "b7d97739-4430-42a1-98e5-58d67c8b01f5",
+      "label": "Badshah",
+      "start": 311.026
+    },
+    {
+      "end": 315.078,
+      "id": "ea8ab1a3-b736-4779-83c7-545d7a24ff86",
+      "label": "Nikhil Kamath",
+      "start": 314.071
+    },
+    {
+      "end": 326.521,
+      "id": "7e0f495f-e09f-4f19-8c77-148f1338c77a",
+      "label": "Badshah",
+      "start": 315.358
+    },
+    {
+      "end": 327.862,
+      "id": "54431ff2-47ef-4590-aea9-aa9dde47fb9c",
+      "label": "Nikhil Kamath",
+      "start": 326.833
+    },
+    {
+      "end": 344.399,
+      "id": "60d4abc2-be51-4a28-9707-94399579b193",
+      "label": "Badshah",
+      "start": 328.158
+    },
+    {
+      "end": 349.086,
+      "id": "c66bce57-17ba-4e0d-a5a2-ed2a90d99d37",
+      "label": "Nikhil Kamath",
+      "start": 344.663
+    },
+    {
+      "end": 351.1,
+      "id": "7507a127-b359-4c47-a417-c4ddc7f4033a",
+      "label": "Badshah",
+      "start": 349.425
+    },
+    {
+      "end": 355.528,
+      "id": "6af5d59c-95dc-4eab-a927-9183c259af48",
+      "label": "KL Rahul",
+      "start": 351.73
+    },
+    {
+      "end": 360.917,
+      "id": "0776daef-df09-4d10-a787-ea426bc3571f",
+      "label": "Nikhil Kamath",
+      "start": 356.231
+    },
+    {
+      "end": 389.498,
+      "id": "99dbe044-468c-4b56-bfa6-80f3450a0b4b",
+      "label": "KL Rahul",
+      "start": 361.281
+    },
+    {
+      "end": 391.533,
+      "id": "4769fcf2-bd3f-482f-91d1-86bd2ec6bd35",
+      "label": "Badshah",
+      "start": 389.818
+    },
+    {
+      "end": 419.071,
+      "id": "7e1965ec-24ca-440c-b1b4-13ee671afa6d",
+      "label": "KL Rahul",
+      "start": 391.815
+    },
+    {
+      "end": 423.991,
+      "id": "70c2aece-18bd-42b9-896d-d3e61b8c9cf0",
+      "label": "Nikhil Kamath",
+      "start": 422.324
+    },
+    {
+      "end": 427.182,
+      "id": "9d64341c-d600-4b43-bc1a-fafa9e3d9e65",
+      "label": "KL Rahul",
+      "start": 424.424
+    },
+    {
+      "end": 429.69,
+      "id": "51e142c0-4629-470c-878a-782edef5ae60",
+      "label": "Badshah",
+      "start": 427.454
+    },
+    {
+      "end": 436.756,
+      "id": "194ce802-21b7-4ad2-bc42-595dc55faf56",
+      "label": "Badshah",
+      "start": 430.659
+    },
+    {
+      "end": 489.566,
+      "id": "2ded641b-fea3-4c25-9165-5850a56903f6",
+      "label": "KL Rahul",
+      "start": 437.14
+    },
+    {
+      "end": 525.448,
+      "id": "78b78c70-1183-4f1b-933e-43fbaaa5c4f9",
+      "label": "KL Rahul",
+      "start": 490.098
+    },
+    {
+      "end": 526.729,
+      "id": "d8941bc7-650e-4f72-8318-be7aa7fd2379",
+      "label": "Badshah",
+      "start": 525.593
+    },
+    {
+      "end": 535.539,
+      "id": "b2c1ea8e-03a3-4660-9564-eacd16d10fde",
+      "label": "KL Rahul",
+      "start": 527.989
+    },
+    {
+      "end": 537.99,
+      "id": "f706666b-f5a6-4400-8c43-c0525fbf356a",
+      "label": "Badshah",
+      "start": 535.846
+    },
+    {
+      "end": 542.931,
+      "id": "dd7c1b4e-673c-4a95-97d0-8ea5e9ab57b0",
+      "label": "Nikhil Kamath",
+      "start": 538.453
+    },
+    {
+      "end": 544.443,
+      "id": "0e2d5a9f-c36c-443b-9275-cf79bee39874",
+      "label": "Badshah",
+      "start": 543.179
+    },
+    {
+      "end": 547.605,
+      "id": "e9a617c5-758b-470c-aca0-55124224de1b",
+      "label": "Badshah",
+      "start": 546.672
+    },
+    {
+      "end": 591.694,
+      "id": "e2b96fe2-6d79-463e-99ee-0fecb1640507",
+      "label": "Nikhil Kamath",
+      "start": 548.08
+    },
+    {
+      "end": 594.108,
+      "id": "5bbb4049-f632-4d94-8aaa-c3c67399c135",
+      "label": "KL Rahul",
+      "start": 592.01
+    },
+    {
+      "end": 596.714,
+      "id": "9f1d2870-f40c-418b-92fd-cc3f2b83d171",
+      "label": "Nikhil Kamath",
+      "start": 594.405
+    },
+    {
+      "end": 601.683,
+      "id": "748641a9-1bc9-46d6-ac52-c1e026642804",
+      "label": "Nikhil Kamath",
+      "start": 598.07
+    },
+    {
+      "end": 603.148,
+      "id": "048d01f6-6345-4f72-a6e8-e60dc82a10dc",
+      "label": "Bhakti Modi",
+      "start": 601.885
+    },
+    {
+      "end": 607.609,
+      "id": "e3c06528-3783-4f5e-8341-15200c285c3c",
+      "label": "Nikhil Kamath",
+      "start": 603.633
+    },
+    {
+      "end": 616.048,
+      "id": "338115f4-5f64-4bef-a00d-0777e9c8d37d",
+      "label": "Nikhil Kamath",
+      "start": 608.619
+    },
+    {
+      "end": 617.758,
+      "id": "6deba999-2d61-48d4-8468-73d0cc2a2e9a",
+      "label": "Shantanu Deshpandey",
+      "start": 616.744
+    },
+    {
+      "end": 780.503,
+      "id": "cb3efa1f-b268-482c-8554-1bae0386ef84",
+      "label": "Bhakti Modi",
+      "start": 617.891
+    },
+    {
+      "end": 819.217,
+      "id": "25593c49-4b81-4d80-b0ca-68a3e48c9796",
+      "label": "Nikhil Kamath",
+      "start": 780.831
+    },
+    {
+      "end": 823.584,
+      "id": "09ec8065-5833-4ef9-b70b-36b0e1b72fc6",
+      "label": "Nikhil Kamath",
+      "start": 820.402
+    },
+    {
+      "end": 825.432,
+      "id": "4f678f75-44b6-4826-9e3a-a21b676784fa",
+      "label": "Bhakti Modi",
+      "start": 823.928
+    },
+    {
+      "end": 829.877,
+      "id": "a4c87085-dd92-42e4-9f8f-855e79479b05",
+      "label": "Bhakti Modi",
+      "start": 826.357
+    },
+    {
+      "end": 885.95,
+      "id": "002e09ca-c738-4301-b866-7f7581f24450",
+      "label": "Diipa Bhuller Khosla",
+      "start": 830.577
+    },
+    {
+      "end": 888.274,
+      "id": "1919d5f4-d89a-4c6f-94b8-40bb82a4776e",
+      "label": "Nikhil Kamath",
+      "start": 886.85
+    },
+    {
+      "end": 893.868,
+      "id": "2ed7f6c5-e304-448c-a825-5e775edc4a6d",
+      "label": "Diipa Bhuller Khosla",
+      "start": 888.028
+    },
+    {
+      "end": 896.478,
+      "id": "7549930e-0235-4deb-b490-bbf6076d5a5a",
+      "label": "Bhakti Modi",
+      "start": 894.854
+    },
+    {
+      "end": 909.626,
+      "id": "5d84a429-112d-4d0c-acad-19f96d235bc8",
+      "label": "Diipa Bhuller Khosla",
+      "start": 896.754
+    },
+    {
+      "end": 910.568,
+      "id": "0434951e-234c-45f0-92a8-137f34edcb05",
+      "label": "Nikhil Kamath",
+      "start": 909.964
+    },
+    {
+      "end": 917.373,
+      "id": "5c6a9d74-3d4f-45e0-970b-d67903e2b3bf",
+      "label": "Diipa Bhuller Khosla",
+      "start": 910.856
+    },
+    {
+      "end": 918.139,
+      "id": "b041b6ff-b69e-4e74-8a0e-eec312c96d68",
+      "label": "Nikhil Kamath",
+      "start": 917.05
+    },
+    {
+      "end": 923.847,
+      "id": "80367375-b732-49df-9b11-72eaffdaf6b5",
+      "label": "Diipa Bhuller Khosla",
+      "start": 919.859
+    },
+    {
+      "end": 925.098,
+      "id": "9e972579-bf2a-4b36-80cb-1d6970d922cb",
+      "label": "Nikhil Kamath",
+      "start": 922.803
+    },
+    {
+      "end": 972.543,
+      "id": "5209cee5-d2b0-4540-9eff-28a611b577f3",
+      "label": "Diipa Bhuller Khosla",
+      "start": 925.465
+    },
+    {
+      "end": 974.05,
+      "id": "47346cc9-5886-4766-b578-5889f4198574",
+      "label": "Shantanu Deshpandey",
+      "start": 972.928
+    },
+    {
+      "end": 978.323,
+      "id": "0abf093f-fc12-45d9-9000-c194592faba9",
+      "label": "Diipa Bhuller Khosla",
+      "start": 974.336
+    },
+    {
+      "end": 998.368,
+      "id": "e0a56655-5646-4af1-9f88-caa4c3a9c68c",
+      "label": "Kumar Birla",
+      "start": 980.746
+    },
+    {
+      "end": 999.962,
+      "id": "9238be83-dcbb-43c4-94b8-8686d8591049",
+      "label": "Nikhil Kamath",
+      "start": 998.637
+    },
+    {
+      "end": 1002.38,
+      "id": "badded85-db7a-4ae8-a567-6d14e0c4b7ce",
+      "label": "Kumar Birla",
+      "start": 1000.239
+    },
+    {
+      "end": 1005.957,
+      "id": "3be88ffc-5490-41b5-bb8c-ac07f0731683",
+      "label": "Nikhil Kamath",
+      "start": 1002.599
+    },
+    {
+      "end": 1016.695,
+      "id": "a5d37b89-dd4c-4ae1-8a61-6ef1fc2a4a89",
+      "label": "Kumar Birla",
+      "start": 1006.543
+    },
+    {
+      "end": 1019.941,
+      "id": "ca9adb9c-0d89-4b5a-8b30-8e83d2847d92",
+      "label": "Nikhil Kamath",
+      "start": 1017.075
+    },
+    {
+      "end": 1043.497,
+      "id": "0beb3ba2-eea1-4e7d-b086-f8f815f8a907",
+      "label": "Kumar Birla",
+      "start": 1020.22
+    },
+    {
+      "end": 1046.921,
+      "id": "ba035f51-4437-4a6c-83c8-46f12ef0904c",
+      "label": "Nikhil Kamath",
+      "start": 1043.792
+    },
+    {
+      "end": 1056.572,
+      "id": "55aa354a-e283-482a-bf65-2c947a9bcab0",
+      "label": "Kumar Birla",
+      "start": 1048.412
+    },
+    {
+      "end": 1058.984,
+      "id": "ed4d3362-f4ee-4206-95e3-db9cdf0c299a",
+      "label": "Nikhil Kamath",
+      "start": 1056.867
+    },
+    {
+      "end": 1088.453,
+      "id": "48e93ffd-f88d-4338-b739-6efaf6d0ccc6",
+      "label": "Kumar Birla",
+      "start": 1059.323
+    },
+    {
+      "end": 1094.181,
+      "id": "e3819b3f-04ef-429f-867b-8ae5db80a635",
+      "label": "Nikhil Kamath",
+      "start": 1090.056
+    },
+    {
+      "end": 1107.704,
+      "id": "04bcd073-7350-4156-9021-2bad00d3e067",
+      "label": "Ghazal Alagh",
+      "start": 1094.469
+    },
+    {
+      "end": 1108.751,
+      "id": "aa908ee3-fa0b-46f1-b24e-3ffb5f0909eb",
+      "label": "Nikhil Kamath",
+      "start": 1108.193
+    },
+    {
+      "end": 1125.769,
+      "id": "9cbaf24d-ab80-484a-b199-b97b64f56a35",
+      "label": "Ghazal Alagh",
+      "start": 1109.027
+    },
+    {
+      "end": 1127.313,
+      "id": "8bfc7fa5-247d-41c9-a243-37b1bcd49646",
+      "label": "Nikhil Kamath",
+      "start": 1126.053
+    },
+    {
+      "end": 1152.336,
+      "id": "fd63a496-527a-4077-b4b0-8c0151c86d09",
+      "label": "Ghazal Alagh",
+      "start": 1127.898
+    },
+    {
+      "end": 1153.735,
+      "id": "20e38cc9-b7e5-4cbd-bddf-dd5df0c21a83",
+      "label": "Nikhil Kamath",
+      "start": 1151.918
+    },
+    {
+      "end": 1248.859,
+      "id": "099fe1eb-35a0-4773-bac8-bed009ce4139",
+      "label": "Ghazal Alagh",
+      "start": 1154.111
+    },
+    {
+      "end": 1250.25,
+      "id": "78da6725-3856-4263-88ee-c6a7b8dbc6b2",
+      "label": "Nikhil Kamath",
+      "start": 1249.348
+    },
+    {
+      "end": 1326.02,
+      "id": "13ceaf59-6bad-44e1-93fe-e6617790e875",
+      "label": "Ghazal Alagh",
+      "start": 1250.697
+    },
+    {
+      "end": 1335.668,
+      "id": "1db16e5f-c813-46fe-8fac-8dec49eb3a1d",
+      "label": "Nikhil Kamath",
+      "start": 1327.716
+    },
+    {
+      "end": 1452.925,
+      "id": "3f48d6ae-250f-4380-bdd6-565b928e9909",
+      "label": "Martin Escobari",
+      "start": 1336.477
+    },
+    {
+      "end": 1457.082,
+      "id": "6ed51e34-582a-48a0-a9bd-243e15d3fa27",
+      "label": "Nikhil Kamath",
+      "start": 1453.238
+    },
+    {
+      "end": 1509.213,
+      "id": "a272888b-a9a5-47be-9502-8908f36f6ce9",
+      "label": "Martin Escobari",
+      "start": 1457.737
+    },
+    {
+      "end": 1529.537,
+      "id": "1fb8ac9b-e552-4b68-a8ae-16ab8e60654d",
+      "label": "Nikhil Kamath",
+      "start": 1509.509
+    },
+    {
+      "end": 1542.894,
+      "id": "2da2c01f-171d-44f8-8476-77d923302be9",
+      "label": "Martin Escobari",
+      "start": 1529.875
+    },
+    {
+      "end": 1546.747,
+      "id": "8fc754c7-d302-4a68-8d28-b6936a16a686",
+      "label": "Nikhil Kamath",
+      "start": 1543.917
+    },
+    {
+      "end": 1557.893,
+      "id": "4908669d-9b47-43ff-b869-dc76a6665713",
+      "label": "Nikhil Kamath",
+      "start": 1553.772
+    },
+    {
+      "end": 1578.044,
+      "id": "5d3094a9-43e6-4762-9fb5-5be58e12c45d",
+      "label": "Ranbir Kapoor",
+      "start": 1558.235
+    },
+    {
+      "end": 1579.692,
+      "id": "7c00dd93-a0b9-45fc-8aff-70535bcb80b4",
+      "label": "Nikhil Kamath",
+      "start": 1577.802
+    },
+    {
+      "end": 1612.791,
+      "id": "7daf3e62-ab4c-4f6e-83dc-9c097467ab80",
+      "label": "Ranbir Kapoor",
+      "start": 1580.085
+    },
+    {
+      "end": 1614.463,
+      "id": "8fe9009b-1ec1-4119-aad5-553015e0d686",
+      "label": "Nikhil Kamath",
+      "start": 1613.141
+    },
+    {
+      "end": 1648.766,
+      "id": "4fb3fd93-552d-4853-9cb0-128413120985",
+      "label": "Ranbir Kapoor",
+      "start": 1615.075
+    },
+    {
+      "end": 1650.734,
+      "id": "95239c10-7efd-4a4a-80bd-09a7063f2c38",
+      "label": "Nikhil Kamath",
+      "start": 1649.316
+    },
+    {
+      "end": 1690.93,
+      "id": "502de5b8-47c9-449e-955a-81995874a686",
+      "label": "Ranbir Kapoor",
+      "start": 1651.11
+    },
+    {
+      "end": 1692.687,
+      "id": "c1f255d4-9834-4b01-9346-bef636d5dd4e",
+      "label": "Nikhil Kamath",
+      "start": 1691.203
+    },
+    {
+      "end": 1750.5,
+      "id": "2823c2ef-28b1-4348-8f81-32f3fde95966",
+      "label": "Ranbir Kapoor",
+      "start": 1693.216
+    },
+    {
+      "end": 1752.993,
+      "id": "8ac41746-c72e-4846-91e3-8216f8224f4a",
+      "label": "Nikhil Kamath",
+      "start": 1751.4
+    },
+    {
+      "end": 1755.67,
+      "id": "0b9c5ae4-d50a-423a-b8e8-33b052073f10",
+      "label": "Ranbir Kapoor",
+      "start": 1752.724
+    },
+    {
+      "end": 1756.845,
+      "id": "0d6d21cd-ce82-4501-b817-fb3015cc54d4",
+      "label": "Nikhil Kamath",
+      "start": 1756.004
+    },
+    {
+      "end": 1783.207,
+      "id": "bb554e28-f089-4ab5-936b-e500142ab677",
+      "label": "Ranbir Kapoor",
+      "start": 1757.5
+    },
+    {
+      "end": 1788.724,
+      "id": "8c26069f-69f3-4040-bb60-919dffbe8c0e",
+      "label": "Nikhil Kamath",
+      "start": 1783.491
+    },
+    {
+      "end": 1830.296,
+      "id": "44257e21-d240-4570-a7eb-5f03027cf10a",
+      "label": "Ranbir Kapoor",
+      "start": 1789.066
+    },
+    {
+      "end": 1843.116,
+      "id": "5b396e93-10ce-4824-91e3-440bb0ce84eb",
+      "label": "Nikhil Kamath",
+      "start": 1830.584
+    },
+    {
+      "end": 1896.705,
+      "id": "9c048097-ddb2-4752-977f-65c46ee3b338",
+      "label": "Ranbir Kapoor",
+      "start": 1843.487
+    },
+    {
+      "end": 1900.827,
+      "id": "ed6e23f7-552c-49ff-8995-4c4508c9052d",
+      "label": "Nikhil Kamath",
+      "start": 1896.959
+    },
+    {
+      "end": 1905.11,
+      "id": "1ce08f74-a52e-44db-9276-5bc9977bcfed",
+      "label": "Ranbir Kapoor",
+      "start": 1901.228
+    },
+    {
+      "end": 1906.656,
+      "id": "7cc3f10d-8651-45e9-a8d2-9f6dc528a52c",
+      "label": "Nikhil Kamath",
+      "start": 1905.347
+    },
+    {
+      "end": 1909.003,
+      "id": "aee7807a-6d77-4b5f-85eb-dcf0be8e305e",
+      "label": "Ranbir Kapoor",
+      "start": 1907.52
+    },
+    {
+      "end": 1916.879,
+      "id": "0a0ef664-7c40-43d2-9878-b126cc7e7a14",
+      "label": "Nikhil Kamath",
+      "start": 1909.314
+    },
+    {
+      "end": 1918.536,
+      "id": "2f1e430e-de7f-4701-8f6e-57f718aa5677",
+      "label": "Ranbir Kapoor",
+      "start": 1917.367
+    },
+    {
+      "end": 1939.884,
+      "id": "8c3652ad-3d84-449e-b47c-d6a6247f982a",
+      "label": "Nikhil Kamath",
+      "start": 1918.827
+    },
+    {
+      "end": 1944.426,
+      "id": "bb07265b-0287-4a9e-993a-51802fb10e8a",
+      "label": "Ranbir Kapoor",
+      "start": 1940.243
+    },
+    {
+      "end": 1955.708,
+      "id": "bfa98503-4651-4a04-8397-48657c7bd314",
+      "label": "Nikhil Kamath",
+      "start": 1944.643
+    },
+    {
+      "end": 1957.784,
+      "id": "6a03e276-ba9a-49e8-96da-52871b8c502c",
+      "label": "Ranbir Kapoor",
+      "start": 1956.115
+    },
+    {
+      "id": "34d51313-e79e-452c-9479-2ad25d9ebbb5",
+      "start": 1958.136,
+      "end": 2025.009,
+      "label": "Nikhil Kamath"
+    }
+  ]
+}

@@ -393,7 +393,7 @@ def speakers_fetch_audio(
     limit: Annotated[int | None, typer.Option(help="Max videos to try this run")] = None,
     delay: Annotated[float, typer.Option(help="Seconds between YouTube requests")] = 2.0,
 ) -> None:
-    """Download audio (16 kHz mono FLAC) of videos with a transcript and no diarization."""
+    """Download audio (48 kbps 16 kHz mono MP3) of videos with a transcript and no diarization."""
     logging.basicConfig(level=logging.WARNING)
     with open_session() as session:
         r = fetch_audio(
@@ -423,6 +423,10 @@ def speakers_diarize(
     redo: Annotated[
         bool, typer.Option(help="Diarize again videos that already have turns")
     ] = False,
+    delete_audio: Annotated[
+        bool,
+        typer.Option(help="Remove each audio file once its diarization is stored (saves disk)"),
+    ] = False,
 ) -> None:
     """Find who speaks when (pyannote, runs locally), then put speakers on the chunks."""
     settings = get_settings()
@@ -446,9 +450,12 @@ def speakers_diarize(
             Path(settings.audio_dir),
             video_ids=ids,
             redo=redo,
+            delete_audio=delete_audio,
         )
         s = assign_chunk_speakers(session, video_ids=ids)
     typer.echo(f"diarized={r.videos} speakers={r.speakers} missing_audio={r.missing_audio}")
+    if delete_audio:
+        typer.echo(f"audio_deleted={r.audio_deleted}")
     typer.echo(f"chunks_tagged={s.chunks_tagged} (videos={s.videos})")
     if r.missing_audio:
         typer.echo("some videos have no audio yet: run `raven speakers fetch-audio`", err=True)

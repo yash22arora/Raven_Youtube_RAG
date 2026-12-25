@@ -44,7 +44,7 @@ from raven.speakers.diarize import Diarizer
 from raven.speakers.evaluate import score_diarization
 from raven.speakers.reference import Reference
 from raven.speakers.turns import MERGE_GAP_SECONDS, Turn, merge_turns, speakers_for_span
-from raven.youtube.audio import AudioFetchError, AudioSource
+from raven.youtube.audio import AudioFetchError, AudioSource, find_audio
 from raven.youtube.transcripts import TranscriptBlocked
 
 log = logging.getLogger(__name__)
@@ -63,6 +63,7 @@ class DiarizeReport:
     videos: int = 0
     speakers: int = 0  # labels stored
     missing_audio: int = 0  # candidates without an audio file (run fetch-audio)
+    audio_deleted: int = 0  # files removed after a successful diarization (delete_audio)
 
 
 @dataclass
@@ -91,7 +92,9 @@ class NamingError(RuntimeError):
 
 
 def audio_path(audio_dir: Path, video: Video) -> Path:
-    return audio_dir / f"{video.youtube_video_id}.flac"
+    """The video's audio file: the one on disk (mp3 or older flac), else where an mp3 would go."""
+    found = find_audio(audio_dir, video.youtube_video_id)
+    return found if found is not None else audio_dir / f"{video.youtube_video_id}.mp3"
 
 
 def fetch_audio(
@@ -153,6 +156,7 @@ def diarize_videos(
     audio_dir: Path,
     video_ids: Sequence[int] | None = None,
     redo: bool = False,
+    delete_audio: bool = False,
 ) -> DiarizeReport:
     """Diarize every video that has audio and no diarization yet, one commit per video.
 
@@ -163,7 +167,9 @@ def diarize_videos(
     could end up on a different voice; naming runs again instead (a voice match restores known
     people). A vanished label's row is removed.
     Candidates are videos with a transcript; those without an audio file are counted in
-    `missing_audio`. `video_ids` are database ids (videos.id), not YouTube ids.
+    `missing_audio`. `video_ids` are database ids (videos.id), not YouTube ids. With
+    `delete_audio`, each audio file is removed once its diarization is committed (saves disk; a
+    later `--redo` then needs `fetch-audio` again, which is another YouTube request).
     """
     query = select(Video).where(Video.id.in_(select(Transcript.video_id))).order_by(Video.id)
     if video_ids is not None:
@@ -206,6 +212,9 @@ def diarize_videos(
         session.commit()
         report.videos += 1
         report.speakers += len(seconds)
+        if delete_audio:  # only after the diarization is safely stored
+            path.unlink(missing_ok=True)
+            report.audio_deleted += 1
     return report
 
 
