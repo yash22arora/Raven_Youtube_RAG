@@ -14,21 +14,37 @@ from sqlalchemy.orm import Session
 from typer.testing import CliRunner
 
 from raven import cli
+from raven.bench.runner import embed_missing_chunks
+from raven.ingest.chunking.registry import make_chunker
 from raven.ingest.pipeline import chunk_videos
-from raven.models import Diarization, Person, Transcript, TranscriptChunk, Video, VideoSpeaker
+from raven.ingest.types import word_count
+from raven.models import (
+    Diarization,
+    ExchangeRow,
+    Person,
+    Transcript,
+    TranscriptChunk,
+    Video,
+    VideoSpeaker,
+)
 from raven.speakers.diarize import DiarizationResult
 from raven.speakers.pipeline import (
     NamingError,
     assign_chunk_speakers,
+    build_exchanges,
     diarize_videos,
     fetch_audio,
     name_from_reference,
+    named_turns,
+    profile_consistency,
+    rebuild_voice_profiles,
 )
 from raven.speakers.reference import Reference
 from raven.speakers.turns import Turn
 from raven.youtube.audio import AudioFetchError
 from raven.youtube.transcripts import TranscriptBlocked
 from tests.factories import make_channel, make_chunk, make_video
+from tests.integration.test_bench_runner import KeywordEmbedder
 from tests.integration.test_pipeline import RAW, PairChunker
 
 pytestmark = pytest.mark.integration
@@ -689,3 +705,301 @@ def test_cli_name_prints_one_line_per_mapping(db_session, tmp_path, monkeypatch)
 
     bad = CliRunner().invoke(cli.app, ["speakers", "name", "--from-reference", str(tmp_path / "x")])
     assert bad.exit_code == 1
+
+
+# ---------------------------------------------------------------- named_turns
+
+
+def test_named_turns_use_names_and_keep_raw_labels_for_unnamed_voices(db_session, tmp_path):
+    video = diarized_video(db_session, tmp_path)
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath")
+    name_label(db_session, video, "SPEAKER_01", "Guest", attribution="unknown")
+
+    assert [(t.start, t.label) for t in named_turns(db_session, video)] == [
+        (0.0, "Nikhil Kamath"),
+        (40.0, "SPEAKER_01"),
+        (60.0, "Nikhil Kamath"),
+    ]
+    assert named_turns(db_session, transcribed(db_session, "b")) is None
+
+
+# ---------------------------------------------------------------- exchanges
+
+
+def exchanges_of(session: Session, video: Video) -> list[tuple]:
+    rows = session.scalars(
+        select(ExchangeRow)
+        .where(ExchangeRow.video_id == video.id)
+        .order_by(ExchangeRow.start_seconds)
+    )
+    return [
+        (
+            e.start_seconds,
+            e.end_seconds,
+            e.question_start,
+            e.question_end,
+            e.asker,
+            e.answerers,
+            e.kind,
+        )
+        for e in rows
+    ]
+
+
+def test_exchanges_are_built_after_diarize_and_again_after_naming(db_session, tmp_path):
+    video = diarized_video(db_session, tmp_path)
+    assert exchanges_of(db_session, video) == [
+        (0.0, 60.0, 0.0, 40.0, "SPEAKER_00", ["SPEAKER_01"], "qa")
+    ]
+
+    name_from_reference(db_session, reference_for("a"))
+
+    assert exchanges_of(db_session, video) == [
+        (0.0, 60.0, 0.0, 40.0, "Nikhil Kamath", ["Guest One"], "qa")
+    ]
+
+
+def test_redo_replaces_the_exchanges(db_session, tmp_path):
+    video = diarized_video(db_session, tmp_path)
+    turns = [Turn(5.0, 10.0, "SPEAKER_00"), Turn(10.0, 30.0, "SPEAKER_01")]
+
+    diarize_videos(db_session, FakeDiarizer(turns, {}), tmp_path, redo=True)
+
+    assert exchanges_of(db_session, video) == [
+        (5.0, 30.0, 5.0, 10.0, "SPEAKER_00", ["SPEAKER_01"], "qa")
+    ]
+
+
+def test_build_exchanges_replaces_rows_and_skips_undiarized_videos(db_session, tmp_path):
+    video = diarized_video(db_session, tmp_path)
+    other = transcribed(db_session, "b")
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath")
+
+    first = build_exchanges(db_session)
+    again = build_exchanges(db_session, video_ids=[video.id, other.id])
+
+    assert (first.videos, first.exchanges) == (1, 1) == (again.videos, again.exchanges)
+    assert [e[4] for e in exchanges_of(db_session, video)] == ["Nikhil Kamath"]
+    assert exchanges_of(db_session, other) == []
+    assert build_exchanges(db_session, video_ids=[]).videos == 0
+
+
+# ---------------------------------------------------------------- voice profiles (V2)
+
+
+def person_named(session: Session, name: str) -> Person:
+    return session.scalar(select(Person).where(Person.name == name))
+
+
+def test_a_narrator_gets_no_voice_profile(db_session, tmp_path):
+    diarized_video(db_session, tmp_path)
+    turns = [Turn(0.0, 40.0, "Nikhil Kamath"), Turn(40.0, 60.0, "AI Narrator")]
+
+    name_from_reference(db_session, reference_for("a", turns))
+
+    narrator = person_named(db_session, "AI Narrator")
+    assert (narrator.voice_embedding, narrator.voice_samples) == (None, 0)
+    assert person_named(db_session, "Nikhil Kamath").voice_samples == 1
+
+
+def test_rebuild_profiles_fixes_an_existing_narrator_profile(db_session, tmp_path):
+    video = diarized_video(db_session, tmp_path)
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath")
+    name_label(db_session, video, "SPEAKER_01", "Narrator")
+    narrator = person_named(db_session, "Narrator")
+    narrator.voice_embedding, narrator.voice_samples = [0.0, 1.0, 0.0], 2
+    db_session.flush()
+
+    assert rebuild_voice_profiles(db_session) == 2
+
+    db_session.refresh(narrator)
+    assert (narrator.voice_embedding, narrator.voice_samples) == (None, 0)
+    nikhil = person_named(db_session, "Nikhil Kamath")
+    assert (nikhil.voice_samples, list(nikhil.voice_embedding)) == (1, [1.0, 0.0, 0.0])
+
+
+def seed_profiles(session: Session, tmp_path: Path) -> None:
+    """Asha: two samples at right angles. Bala: one, along Asha's first. Narrator: ignored."""
+    for youtube_id, embeddings in (
+        ("a", {"SPEAKER_00": [2.0, 0.0], "SPEAKER_01": [3.0, 0.0]}),
+        ("b", {"SPEAKER_00": [0.0, 5.0], "SPEAKER_01": [1.0, 1.0]}),
+    ):
+        video = transcribed(session, youtube_id)
+        give_audio(tmp_path, youtube_id)
+        diarize_videos(session, FakeDiarizer(TURNS, embeddings), tmp_path, video_ids=[video.id])
+        name_label(session, video, "SPEAKER_00", "Asha")
+        name_label(session, video, "SPEAKER_01", "Bala" if youtube_id == "a" else "Narrator")
+    rebuild_voice_profiles(session)
+
+
+def test_profile_consistency_numbers(db_session, tmp_path):
+    seed_profiles(db_session, tmp_path)
+
+    asha, bala = profile_consistency(db_session)
+
+    assert (asha.name, asha.samples, asha.nearest_other) == ("Asha", 2, "Bala")
+    assert asha.mean_pairwise_cosine == pytest.approx(0.0)
+    assert asha.nearest_cosine == pytest.approx(2**-0.5)  # profile (0.5, 0.5) vs (1, 0)
+    assert (bala.name, bala.samples, bala.mean_pairwise_cosine) == ("Bala", 1, None)
+    assert bala.nearest_other == "Asha"
+    assert bala.nearest_cosine == pytest.approx(2**-0.5)
+
+
+# ---------------------------------------------------------------- turns_v1
+
+
+def turns_video(session: Session, tmp_path: Path, diarize: bool = True) -> Video:
+    """Host asks at 0-4 s, the guest answers in two parts (12 s pause), the host asks again."""
+    video = transcribed(session, "a")
+    session.scalar(select(Transcript).where(Transcript.video_id == video.id)).segments = [
+        {"text": "what about gold?", "start": 0.0, "duration": 4.0},
+        {"text": "gold is strong.", "start": 4.0, "duration": 4.0},
+        {"text": "central banks buy it.", "start": 20.0, "duration": 4.0},
+        {"text": "and nvidia?", "start": 24.0, "duration": 4.0},
+        {"text": "too expensive.", "start": 28.0, "duration": 4.0},
+    ]
+    session.flush()
+    if diarize:
+        turns = [
+            Turn(0.0, 4.0, "SPEAKER_00"),
+            Turn(4.0, 24.0, "SPEAKER_01"),
+            Turn(24.0, 28.0, "SPEAKER_00"),
+            Turn(28.0, 32.0, "SPEAKER_01"),
+        ]
+        give_audio(tmp_path, "a")
+        diarize_videos(session, FakeDiarizer(turns, {}), tmp_path)
+        name_label(session, video, "SPEAKER_00", "Nikhil Kamath")
+    return video
+
+
+def turns_chunks(session: Session, video: Video) -> list[TranscriptChunk]:
+    chunk_videos(session, make_chunker("turns_v1", count_tokens=word_count), clean=list)
+    return list(
+        session.scalars(
+            select(TranscriptChunk)
+            .where(TranscriptChunk.video_id == video.id)
+            .order_by(TranscriptChunk.chunk_index)
+        )
+    )
+
+
+def test_turns_chunks_of_a_diarized_video_follow_the_speakers(db_session, tmp_path):
+    video = turns_video(db_session, tmp_path)
+
+    chunks = turns_chunks(db_session, video)
+
+    assert [(c.text, c.context) for c in chunks] == [
+        ("what about gold? gold is strong.", None),
+        ("central banks buy it.", "Q (Nikhil Kamath): what about gold?"),
+        ("and nvidia? too expensive.", None),  # the host speaking again ends the chunk
+    ]
+    assert chunks[1].speakers == []  # the unnamed guest is never listed
+
+
+def test_turns_chunks_of_an_undiarized_video_use_plain_pause_rules(db_session, tmp_path):
+    video = turns_video(db_session, tmp_path, diarize=False)
+
+    chunks = turns_chunks(db_session, video)
+
+    assert [(c.text, c.context) for c in chunks] == [
+        ("what about gold? gold is strong.", None),
+        ("central banks buy it. and nvidia? too expensive.", None),
+    ]
+
+
+def test_context_is_embedded_with_the_text_but_the_text_stays_the_quote(db_session, tmp_path):
+    video = turns_video(db_session, tmp_path)
+    turns_chunks(db_session, video)
+    embedder = KeywordEmbedder()
+
+    assert embed_missing_chunks(db_session, "turns_v1", embedder) == 3
+
+    assert embedder.calls == [
+        [
+            "what about gold? gold is strong.",
+            "Q (Nikhil Kamath): what about gold?\n\ncentral banks buy it.",
+            "and nvidia? too expensive.",
+        ]
+    ]
+    stored = db_session.scalar(select(TranscriptChunk).where(TranscriptChunk.chunk_index == 1))
+    assert stored.text == "central banks buy it."
+
+
+# ---------------------------------------------------------------- CLI: exchanges, profiles
+
+
+def use_session(monkeypatch, session: Session) -> None:
+    @contextmanager
+    def fake_session():
+        yield session
+
+    monkeypatch.setattr(cli, "open_session", fake_session)
+
+
+def test_cli_exchanges_rebuilds_and_shows(db_session, tmp_path, monkeypatch):
+    video = diarized_video(db_session, tmp_path)
+    video.title = "WTF with a guest"
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath")
+    use_session(monkeypatch, db_session)
+
+    result = CliRunner().invoke(cli.app, ["speakers", "exchanges", "--video", "a", "--show"])
+
+    assert result.exit_code == 0, result.output
+    assert result.output == (
+        "videos=1 exchanges=1\n"
+        "WTF with a guest\n"
+        "  00:00-01:00  Q 00:00-00:40  Nikhil Kamath -> SPEAKER_01\n"
+    )
+
+
+def test_cli_profiles_and_rebuild_profiles(db_session, tmp_path, monkeypatch):
+    use_session(monkeypatch, db_session)
+    empty = CliRunner().invoke(cli.app, ["speakers", "profiles"])
+    assert empty.output == "no people yet (run `raven speakers name`)\n"
+    seed_profiles(db_session, tmp_path)
+
+    rebuilt = CliRunner().invoke(cli.app, ["speakers", "rebuild-profiles"])
+    result = CliRunner().invoke(cli.app, ["speakers", "profiles"])
+
+    assert rebuilt.output == "people_updated=3\n"
+    assert result.output == (
+        "name  samples  mean_cosine  nearest_other (cosine)\n"
+        "Asha        2         0.00  Bala (0.71)\n"
+        "Bala        1            -  Asha (0.71)\n"
+    )
+
+
+def test_refresh_turns_chunks_after_naming_updates_headers(db_session, tmp_path):
+    from raven.speakers.pipeline import refresh_turns_chunks
+
+    video = turns_video(db_session, tmp_path, diarize=False)
+    turns = [
+        Turn(0.0, 4.0, "SPEAKER_00"),
+        Turn(4.0, 24.0, "SPEAKER_01"),
+        Turn(24.0, 28.0, "SPEAKER_00"),
+        Turn(28.0, 32.0, "SPEAKER_01"),
+    ]
+    give_audio(tmp_path, "a")
+    diarize_videos(db_session, FakeDiarizer(turns, {}), tmp_path)
+    before = turns_chunks(db_session, video)  # nobody is named yet
+    assert before[1].context == "Q (SPEAKER_00): what about gold?"
+
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath")
+    made = refresh_turns_chunks(
+        db_session, video.id, chunker=make_chunker("turns_v1", count_tokens=word_count)
+    )
+
+    rows = db_session.scalars(
+        select(TranscriptChunk)
+        .where(TranscriptChunk.video_id == video.id, TranscriptChunk.chunker == "turns_v1")
+        .order_by(TranscriptChunk.chunk_index)
+    ).all()
+    assert made == 3
+    assert rows[1].context == "Q (Nikhil Kamath): what about gold?"
+
+
+def test_refresh_turns_chunks_leaves_videos_without_turns_chunks_alone(db_session, tmp_path):
+    from raven.speakers.pipeline import refresh_turns_chunks
+
+    video = turns_video(db_session, tmp_path)
+    assert refresh_turns_chunks(db_session, video.id) == 0

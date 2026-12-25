@@ -1,6 +1,6 @@
 ---
 name: raven-db-queries
-description: Look things up in Raven's local Postgres (video ids per channel, transcript/chapter/diarization status, chunk topics and speakers) with ready-made read-only queries. Use when you need YouTube video ids for --video options or want to check pipeline coverage.
+description: Look things up in Raven's local Postgres (video ids per channel, transcript/chapter/diarization status, chunk topics and speakers, question/answer exchanges) with ready-made read-only queries. Use when you need YouTube video ids for --video options or want to check pipeline coverage.
 ---
 
 # Raven database queries
@@ -14,7 +14,8 @@ skills/raven-db-queries/scripts/q.sh videos [channel]     # ids, transcript stat
 skills/raven-db-queries/scripts/q.sh ready [channel]      # ids with a transcript (ready for audio/diarize)
 skills/raven-db-queries/scripts/q.sh coverage             # per channel: transcripts, chapters by source, diarized
 skills/raven-db-queries/scripts/q.sh speakers [video_id]  # labels, speaking time, person, attribution
-skills/raven-db-queries/scripts/q.sh chunks VIDEO_ID [chunker]  # chunk times, topics, speakers
+skills/raven-db-queries/scripts/q.sh chunks VIDEO_ID [chunker]  # chunk times, topics, speakers, ctx (has context)
+skills/raven-db-queries/scripts/q.sh exchanges VIDEO_ID   # question/answer times, asker, answerers
 skills/raven-db-queries/scripts/q.sh sql "select ..."     # anything else
 ```
 

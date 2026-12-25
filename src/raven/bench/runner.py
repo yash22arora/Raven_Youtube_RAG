@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from raven.bench import metrics
 from raven.bench.metrics import QuestionScore, RankedChunk
 from raven.bench.questions import BenchQuestion
+from raven.ingest.types import embedding_text
 from raven.models import TranscriptChunk, Video
 
 Embed = Callable[[list[str]], list[list[float]]]
@@ -102,13 +103,13 @@ def embed_missing_chunks(
 ) -> int:
     """Embed this chunker's chunks that have no vector yet; commit per batch. Returns how many."""
     rows = session.execute(
-        select(TranscriptChunk.id, TranscriptChunk.text)
+        select(TranscriptChunk.id, TranscriptChunk.text, TranscriptChunk.context)
         .where(TranscriptChunk.chunker == chunker, TranscriptChunk.embedding.is_(None))
         .order_by(TranscriptChunk.id)
     ).all()
     for i in range(0, len(rows), batch_size):
         batch = rows[i : i + batch_size]
-        vectors = embed([r.text for r in batch])
+        vectors = embed([embedding_text(r) for r in batch])
         session.execute(
             update(TranscriptChunk),
             [{"id": r.id, "embedding": v} for r, v in zip(batch, vectors, strict=True)],

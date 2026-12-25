@@ -47,3 +47,14 @@ chunking and retrieval in depth, so these rules matter more than speed.
 pipeline step or its order, a table/column (migration), or a workflow rule changes, and add a
 new skill when a new repeatable process appears. `raven-dev-workflow` has the checklist of what
 to update for each kind of change. A change is not done until its skill is current.
+
+## Living docs: architecture flowchart and next steps (keep them current)
+
+- `docs/ARCHITECTURE.md`: one Mermaid flowchart of the whole pipeline, ingestion to retrieval and
+  post-retrieval (built = solid, next = blue, planned = dashed), plus a stage/code/output table.
+  Update it in the same change whenever a stage, table, command or rule is added or modified,
+  and move boxes from planned to built as work lands.
+- `docs/NEXT.md`: the handoff checkpoint (where things stand, what's uncommitted, ordered next
+  steps, open decisions). Update it at the end of every session and whenever a step is done,
+  added or re-ordered, so another agent can resume from it alone.
+

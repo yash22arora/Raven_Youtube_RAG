@@ -18,10 +18,17 @@ from sqlalchemy.orm import Session
 
 from raven.ingest.chapters import Chapter, parse_chapters, topics_for_span
 from raven.ingest.chunking import Chunker
+from raven.ingest.chunking.turns import TurnsChunker
 from raven.ingest.clean import clean_segments
 from raven.ingest.types import Segment
 from raven.models import Channel, Transcript, TranscriptChunk, Video
-from raven.speakers.pipeline import speaker_names_for_span, video_speaker_context
+from raven.speakers.pipeline import (
+    named_turns,
+    speaker_names_for_span,
+    video_host,
+    video_speaker_context,
+)
+from raven.speakers.turns import label_segments
 from raven.youtube.chapters import ChapterFetchError, ChapterSource
 from raven.youtube.data_api import YouTubeDataClient
 from raven.youtube.transcripts import (
@@ -323,6 +330,9 @@ def chunk_videos(
     Videos that already have chunks from THIS chunker are skipped unless `rechunk` is set, in
     which case only this chunker's rows are replaced. Other chunkers' rows are never touched.
     `video_ids` are database ids (videos.id), not YouTube ids.
+
+    A TurnsChunker also gets one speaker per caption segment when the video is diarized; without
+    a diarization it falls back to its plain pause rules.
     """
     query = select(Video).where(Video.id.in_(select(Transcript.video_id))).order_by(Video.id)
     if video_ids is not None:
@@ -345,7 +355,14 @@ def chunk_videos(
         raw = [
             Segment(s["text"], float(s["start"]), float(s["duration"])) for s in transcript.segments
         ]
-        chunks = chunker.chunk(clean(raw))
+        segments = clean(raw)
+        turns = named_turns(session, video) if isinstance(chunker, TurnsChunker) else None
+        if turns is None:
+            chunks = chunker.chunk(segments)
+        else:
+            chunks = chunker.chunk_with_speakers(
+                segments, label_segments(segments, turns), host=video_host(session, video, turns)
+            )
         speaker_context = video_speaker_context(session, video.id)  # None: not diarized
         chapters = [Chapter.from_dict(d) for d in video.chapters] if video.chapters else []
         session.execute(
@@ -359,6 +376,7 @@ def chunk_videos(
                 chunker=chunker.name,
                 chunk_index=c.index,
                 text=c.text,
+                context=c.context,
                 start_seconds=c.start_seconds,
                 end_seconds=c.end_seconds,
                 token_count=c.token_count,

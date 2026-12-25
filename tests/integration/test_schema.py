@@ -5,7 +5,15 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 
 from raven.config import EMBEDDING_DIM
-from raven.models import ChunkClaim, Diarization, Person, TranscriptChunk, Video, VideoSpeaker
+from raven.models import (
+    ChunkClaim,
+    Diarization,
+    ExchangeRow,
+    Person,
+    TranscriptChunk,
+    Video,
+    VideoSpeaker,
+)
 from tests.factories import make_channel, make_chunk, make_video
 
 pytestmark = pytest.mark.integration
@@ -203,3 +211,42 @@ def test_deleting_a_video_removes_its_diarization_and_speakers(db_session):
     db_session.execute(delete(Video).where(Video.id == video.id))
     assert db_session.scalars(select(Diarization)).all() == []
     assert db_session.scalars(select(VideoSpeaker)).all() == []
+
+
+def test_exchanges_default_to_qa_and_go_with_their_video(db_session):
+    video = make_video(db_session, make_channel(db_session))
+    row = ExchangeRow(
+        video_id=video.id,
+        start_seconds=0.0,
+        end_seconds=60.0,
+        question_start=0.0,
+        question_end=5.0,
+        asker="Host",
+        answerers=["Guest", "SPEAKER_02"],
+    )
+    db_session.add(row)
+    db_session.flush()
+    db_session.refresh(row)
+    assert (row.kind, row.answerers) == ("qa", ["Guest", "SPEAKER_02"])
+    assert row.created_at is not None
+    indexdef = db_session.execute(
+        text("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_exchanges_video_start'")
+    ).scalar_one()
+    assert "(video_id, start_seconds)" in indexdef
+    db_session.execute(delete(Video).where(Video.id == video.id))
+    assert db_session.scalars(select(ExchangeRow)).all() == []
+
+
+def test_chunk_context_defaults_to_null_and_is_not_searched(db_session):
+    video = make_video(db_session, make_channel(db_session))
+    chunk = make_chunk(db_session, video, text="gold rally")
+    db_session.refresh(chunk)
+    assert chunk.context is None
+    chunk.context = "Q (Host): nvidia?"
+    db_session.flush()
+    found = db_session.scalars(
+        select(TranscriptChunk.id).where(
+            TranscriptChunk.text_search.op("@@")(text("to_tsquery('simple', 'nvidia')"))
+        )
+    ).all()
+    assert found == []

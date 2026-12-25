@@ -13,6 +13,7 @@ people             named speakers, with a voice profile (embedding) for matching
 diarizations       one per video: the speaker turns pyannote found (JSONB)
 video_speakers     one per (video, label): who a label is (person + attribution state), its voice
                    embedding and speaking time
+exchanges          question + answer spans by time (who asked, who answered), derived from turns
 chunk_claims       Phase 4: claim-level stance extraction (bullish/bearish/...)
 query_logs         every question, what was retrieved and what was answered (debugging + evals)
 embedding_cache    every text ever embedded, keyed by (model, sha256 of the text), so re-chunking
@@ -128,6 +129,8 @@ class TranscriptChunk(Base):
     chunker: Mapped[str] = mapped_column(String(64))  # strategy + version, e.g. "time_window_v1"
     chunk_index: Mapped[int] = mapped_column(Integer)
     text: Mapped[str] = mapped_column(Text)
+    # Embedded together with `text` but never shown or quoted (turns_v1); NULL otherwise.
+    context: Mapped[str | None] = mapped_column(Text)
     start_seconds: Mapped[float] = mapped_column(Float)
     end_seconds: Mapped[float] = mapped_column(Float)
     token_count: Mapped[int | None] = mapped_column(Integer)
@@ -183,6 +186,25 @@ class VideoSpeaker(Base):
     speaking_seconds: Mapped[float] = mapped_column(Float, server_default="0")
 
     person: Mapped[Person | None] = relationship()
+
+
+class ExchangeRow(Base):
+    """A question and its answer (raven.speakers.exchanges.Exchange), keyed by time."""
+
+    __tablename__ = "exchanges"
+    __table_args__ = (Index("ix_exchanges_video_start", "video_id", "start_seconds"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    video_id: Mapped[int] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"))
+    start_seconds: Mapped[float] = mapped_column(Float)
+    end_seconds: Mapped[float] = mapped_column(Float)
+    question_start: Mapped[float] = mapped_column(Float)
+    question_end: Mapped[float] = mapped_column(Float)
+    # Person names, or the raw label (SPEAKER_03) for a voice that is not named.
+    asker: Mapped[str] = mapped_column(Text)
+    answerers: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    kind: Mapped[str] = mapped_column(String(16), server_default="qa")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class ChunkClaim(Base):

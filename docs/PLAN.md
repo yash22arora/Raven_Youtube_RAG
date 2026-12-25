@@ -23,7 +23,7 @@ Re-planned 19 Dec 2026 around `docs/ideas/conversation_aware_RAG.md`: answers at
 | 1 | **Ingestion + chunking**: channels, uploads, captions, clean-up, 3 chunkers benchmarked (`pause_v1` wins), chapters as chunk topics | done (merged, PR #1) |
 | 2 | **Speaker diarization + attribution** (deep phase, below) | podcast chunks carry speaker names with an attribution state; a turn-aware chunker is in the benchmark |
 | 3 | **Retrieval agent with speaker + topic filters**: BM25, dense and hybrid benchmarked separately on the golden set; a LangGraph agent with tools `search(query, speaker?, topic?, channel?, date?)`, `get_exchange(video, t)`, `get_context(video, start, end, pad)`, `get_turns(video, speaker, ...)`; cited answers, `raven ask`, `/ask`, minimal UI | "what did X say about Y" returns X's own words with timestamp links; "what was he responding to" is answered via `get_exchange` |
-| 4 | **Claims with speakers**: per-chunk claims carrying speaker, stance and relation (agrees / challenges / clarifies) | disagreements between host and guest come out as separate, attributed claims |
+| 4 | **Claims with speakers**: per-chunk claims carrying speaker, stance and relation (agrees / challenges / clarifies); a claim's words always come from one speaker's own turn; a short "yes / agree" to a leading question is stored as "agreed with the framing" with both quotes, never as the answerer's words | disagreements between host and guest come out as separate, attributed claims; no answerer is quoted saying the host's words |
 | 5 | **Cross-episode + recency**: latest relevant discussion per speaker, opinion timeline per speaker | "has X changed their view on Y" answers with dated evidence |
 | 6 | **Grounding + UI**: citation validator, abstention, reranker, answer cards (speaker, attribution state, "watch from 08:42") | demo-ready |
 | later | **Multimodal**: faces from video frames to confirm speaker names; charts and slides on screen | |
@@ -38,7 +38,9 @@ Re-planned 19 Dec 2026 around `docs/ideas/conversation_aware_RAG.md`: answers at
 | 2c | **Naming speakers** | Labels (`SPEAKER_00`) become people: (1) an LLM reads the title, description and the first minutes and proposes names, (2) voice match: a label whose embedding is close to a known person's voice profile gets that name, (3) confirming a name makes it `verified` and improves that person's profile. Attribution states: `verified`, `probable`, `unknown`; an unnamed voice is never shown with a name. |
 | 2d | **Chunks with speakers** | `transcript_chunks.speakers` (names, GIN-indexed) next to `topics`. |
 | 2e | **Conversation structure + 4th chunker `turns_v1`** | `exchanges` table derived from merged speaker turns, keyed by time (video, start, end, question span, asker, answerers, kind: qa now; challenge / follow_up later), rebuilt whenever turns or names change, no foreign keys to chunks. `turns_v1`: a speaker change ends a chunk, a short question stays with its answer, long answers split with the pause rules; later parts of a split answer carry a `Q (asker): ...` header in the embedded text only (quotes stay exact). Benchmarked against `pause_v1` with podcast questions (who said what, question + answer, "did X agree with Y"). Needs 2-3 human-annotated episodes first. |
-| 2f | **Faces** (later) | Match voices to the people on screen using video frames. |
+| 2f | **Question turns + role-agnostic exchanges** (next) | Decide per turn whether it is a question from what was said (caption `?`, question openers incl. Hinglish "kya / kaise / kyun", a short turn followed by someone else's long turn; a host only nudges the score). An exchange is a question by ANYONE plus the other speakers' responses; the asker is whoever spoke the question. Kinds: `qa`, `follow_up`, `leading` (a question that states a claim, answered by a short yes/agree). Metric: asker accuracy and leading-question recall against annotated turns (`"question": true` in the reference JSON). |
+| 2g | **Roles per voice per video** | host / co-host / guest / role voice / unknown, with confidence and the deciding signal. Signals, strongest first: a `channel_hosts` registry (filled once per channel, matched by voice profile, the channel name only pre-fills it), recurrence (the voice in most of a channel's episodes is a host), behaviour (hand-offs, question rate, talk-time share), later the title ("X x Y", "ft. Y"). Below a margin the role stays `unknown`. One pipeline with per-format weights in config, not code forks per channel type. Metric: role accuracy. |
+| 2h | **Faces** (later) | Match voices to the people on screen using video frames. |
 
 ## Workflow per phase
 
@@ -55,6 +57,21 @@ overlap is correct, fusion math, the recency fallback rule, URL building, citati
 DB constraints. Integration tests use a real Postgres. **No** asserting on LLM prose: that is what
 the golden set + LLM-as-judge are for. LLM and YouTube calls are always behind an interface and
 replaced with fakes or recorded fixtures in tests.
+
+## Attribution principles (agreed 25 Dec 2026)
+
+Credibility means every quoted word is credited to the person who actually said it.
+
+1. **Words are attributed from the diarized turn they sit in** (label -> person -> attribution
+   state), never from a role. Host/guest roles add context (who asked, who answered) only.
+2. **Questions are decided per turn from what was said**, by anyone; the host role is a prior.
+3. **Leading questions are a separate case**: a claim phrased by the asker and confirmed with a
+   short yes is "agreed with the framing", quoting both, never the answerer's own words.
+4. **Unknown beats wrong**: a voice, a role or a question below its confidence margin stays
+   `unknown` and is shown as such.
+5. **Measure before generalizing**: role accuracy, asker accuracy and leading-question recall on
+   annotated episodes from several formats (interview, co-hosted, panel, third-party clips,
+   compilation), not only Nikhil Kamath's channels.
 
 ## Design decisions (and why)
 

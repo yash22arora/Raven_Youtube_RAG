@@ -41,5 +41,7 @@ Then `uv run alembic upgrade head` on the dev db, and update `raven-db-queries/r
 | a pipeline step or its order | the skill's Steps section and script |
 | a design decision | `docs/PLAN.md` decisions table (and the Project copy `claude/raven-plan.md`) |
 | an experiment result | `docs/experiments/*.md` (only runs Yash ran) |
+| any pipeline stage, table, command or rule | `docs/ARCHITECTURE.md` flowchart and stage table |
+| what's done / next / uncommitted | `docs/NEXT.md` (end of every session too) |
 
 Details of the phase loop and response format: `references/phase-loop.md`.

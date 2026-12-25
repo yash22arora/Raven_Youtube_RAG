@@ -1,0 +1,96 @@
+"""Exchanges (question + answer). Rules in raven/speakers/exchanges.py."""
+
+from raven.speakers.exchanges import (
+    Exchange,
+    find_exchanges,
+    is_role,
+    pick_host,
+    speaker_runs,
+)
+from raven.speakers.turns import Turn
+
+N, G, H = "Nikhil Kamath", "Nikesh Arora", "Harari"
+
+
+def test_simple_question_and_answer():
+    turns = [Turn(0, 5, N), Turn(5.5, 60, G), Turn(61, 66, N), Turn(66.5, 90, G)]
+    assert find_exchanges(turns) == [
+        Exchange(0, 60, 0, 5, N, (G,)),
+        Exchange(61, 90, 61, 66, N, (G,)),
+    ]
+
+
+def test_interjection_does_not_split_the_answer():
+    turns = [Turn(0, 5, N), Turn(6, 30, G), Turn(30.2, 31, N), Turn(31.2, 60, G)]  # "Hm."
+    assert find_exchanges(turns, host=N) == [Exchange(0, 60, 0, 5, N, (G,))]
+
+
+def test_short_turn_not_between_the_same_speaker_is_kept():
+    runs = speaker_runs([Turn(0, 10, G), Turn(10.2, 11, N), Turn(11.5, 20, H)])
+    assert [r.speaker for r in runs] == [G, N, H]
+
+
+def test_long_host_turn_is_not_a_question():
+    turns = [Turn(0, 50, N), Turn(51, 80, G), Turn(81, 85, N), Turn(86, 100, G)]
+    assert find_exchanges(turns, host=N) == [Exchange(81, 100, 81, 85, N, (G,))]
+
+
+def test_narrator_ends_an_exchange_and_is_never_a_speaker():
+    turns = [Turn(0, 5, N), Turn(6, 30, G), Turn(31, 40, "AI Narrator"), Turn(41, 60, G)]
+    assert find_exchanges(turns, host=N) == [Exchange(0, 30, 0, 5, N, (G,))]
+    assert all(r is None or not is_role(r.speaker) for r in speaker_runs(turns))
+
+
+def test_compilation_answerers_in_order():
+    # host asks, two clips from different guests answer before the host speaks again
+    turns = [Turn(0, 5, N), Turn(6, 30, G), Turn(31, 50, H), Turn(51, 55, N), Turn(56, 70, H)]
+    got = find_exchanges(turns, host=N)
+    assert got[0] == Exchange(0, 50, 0, 5, N, (G, H))
+    assert got[1] == Exchange(51, 70, 51, 55, N, (H,))
+
+
+def test_host_is_who_hands_the_floor_over():
+    turns = [Turn(0, 5, N), Turn(6, 60, G), Turn(61, 66, N), Turn(67, 90, H), Turn(91, 95, N)]
+    assert pick_host(speaker_runs(turns)) == N
+
+
+def test_host_found_even_when_the_guest_has_more_runs():
+    # pyannote cuts a long answer into many runs around the host's 2 s "right, right"
+    turns = []
+    t = 0.0
+    for _ in range(6):
+        turns += [Turn(t, t + 40, G), Turn(t + 40, t + 42, N)]
+        t += 42
+    turns += [Turn(t, t + 5, N), Turn(t + 6, t + 60, G)]
+    runs = speaker_runs(turns)
+    assert sum(r.speaker == G for r in runs) > sum(r.speaker == N for r in runs)
+    assert pick_host(runs) == N
+
+
+def test_channel_name_wins():
+    turns = [Turn(0, 5, G), Turn(6, 60, N)]
+    assert pick_host(speaker_runs(turns), preferred=["Nikhil Kamath Clips"]) == N
+
+
+def test_a_guest_cut_into_tiny_fragments_is_not_the_host():
+    # many 1-2 s fragments of a guest (pyannote noise) vs the real host's questions
+    turns = [Turn(0, 5, N), Turn(6, 60, G)]
+    t = 61.0
+    for _ in range(8):
+        turns += [Turn(t, t + 1.5, H), Turn(t + 2, t + 4, G)]
+        t += 5
+    turns += [Turn(t, t + 6, N), Turn(t + 7, t + 70, G)]
+    assert pick_host(speaker_runs(turns)) == N
+
+
+def test_host_tie_goes_to_who_spoke_first():
+    assert pick_host(speaker_runs([Turn(0, 10, G), Turn(11, 21, N)])) == G
+
+
+def test_question_with_no_answer_is_not_an_exchange():
+    assert find_exchanges([Turn(0, 5, N)], host=N) == []
+    assert find_exchanges([], host=N) == []
+
+
+def test_roles():
+    assert is_role("Narrator") and is_role("AI Narrator") and not is_role("Nikhil Kamath")

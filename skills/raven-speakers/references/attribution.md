@@ -26,7 +26,14 @@ to `unknown` (an old manual name is dropped). People are created by exact name.
 **Voice profile** (`people.voice_embedding`, `voice_samples`): the mean of the L2-normalised
 embeddings of ALL the person's `verified` `video_speakers` rows that have an embedding;
 `voice_samples` = how many rows went in. It is recomputed from the rows each time (re-running does
-not double count) and is NULL / 0 when no row qualifies.
+not double count) and is NULL / 0 when no row qualifies. **Roles** (name contains "narrator",
+any case) always get NULL / 0: narrators differ per show and their words aren't evidence.
+`raven speakers rebuild-profiles` recomputes everyone; `raven speakers profiles` shows, per person,
+the mean pairwise cosine of their samples and the closest other person's profile.
+
+**Exchanges** (`exchanges` table): question + answer spans derived from the smoothed turns with
+names (raw label when unnamed), keyed by video and time, no link to chunks. Replaced per video
+after `diarize`, `name` and `speakers exchanges`.
 
 **Smoothing:** turns are merged (same label, pause at most 1.0 s, nobody else speaking) when read,
 never in `diarizations.turns`; `speaking_seconds` comes from the raw turns.

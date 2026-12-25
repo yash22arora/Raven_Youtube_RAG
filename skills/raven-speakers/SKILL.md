@@ -1,6 +1,6 @@
 ---
 name: raven-speakers
-description: Run Raven's Phase 2 speaker pipeline: download audio with yt-dlp, diarize with pyannote on the Mac, name speakers from a human-annotated reference, score diarization against it, tag chunks with speaker names, inspect speakers per video. Use for podcast/interview videos when asked who speaks when, or before speaker-filtered retrieval.
+description: Run Raven's Phase 2 speaker pipeline: download audio with yt-dlp, diarize with pyannote on the Mac, name speakers from a human-annotated reference, score diarization against it, tag chunks with speaker names, inspect speakers per video, rebuild question/answer exchanges, check voice profiles. Use for podcast/interview videos when asked who speaks when, or before speaker-filtered retrieval.
 ---
 
 # Raven speakers (Phase 2)
@@ -41,13 +41,34 @@ uv run raven bench diarization                                                 #
 `scripts/name_from_reference.sh FILE` runs those three. Naming scores the video's smoothed turns
 against the reference, maps each label to the person it matches best, stores
 `verified` / `manual` with confidence = that person's coverage, rebuilds each touched person's
-voice profile, and re-tags the chunks.
+voice profile, re-tags the chunks, rebuilds the video's exchanges and re-chunks its existing
+`turns_v1` chunks (their boundaries and `Q (<host>): ...` headers come from the speakers;
+`diarize` does the same). No manual `--rechunk` needed.
+
+### Exchanges and voice profiles
+
+```bash
+uv run raven speakers exchanges --show            # [--video VIDEO_ID ...] rebuild who asked / who answered
+uv run raven speakers profiles                    # is each voice profile consistent? who sounds closest?
+uv run raven speakers rebuild-profiles            # recompute all profiles (run once after this rule changed)
+```
+
+Exchanges are rebuilt automatically by `diarize` (per video) and `name`; run `exchanges` after
+changing names or rules any other way. Rules: `src/raven/speakers/exchanges.py`. The host is the
+channel's own person when they speak (name inside the channel name), else whoever most often hands
+the floor to a long answer. Check `--show`: every `Q` line should read `<host> -> <guest>`; if the
+guest appears as the asker, the host rule is wrong for that video.
+
+After a change to the exchange or host rules, refresh both outputs:
+`uv run raven speakers exchanges` and `uv run raven ingest chunk --chunker turns_v1 --rechunk`.
 
 ## Rules that matter
 
 - **An unnamed voice is never shown as a name.** Chunks' `speakers` list only people whose label
   has a person AND attribution `probable` or `verified`. Until a video is named (above), `speakers`
   stays empty and `show` prints `unknown`.
+- **Narrators have no voice profile.** A name containing "narrator" is a role, not a person:
+  profile NULL, `voice_samples` 0, never an asker or answerer.
 - **Turns are smoothed when read, not when stored.** pyannote cuts a turn at every breath, so every
   reader (chunk speakers, naming, the benchmark) merges same-speaker turns that are at most
   `--merge-gap` 1.0 s apart with nobody else speaking in between (`video_turns` in
@@ -68,6 +89,13 @@ voice profile, and re-tags the chunks.
 - bench diarization: per video a `raw` and a `merged(1s)` row (DER, missed, false_alarm, confusion,
   turns); merged DER should be clearly lower than raw. Then per person: label, minutes, coverage,
   purity. Videos not diarized yet are listed as `skipped`.
+- exchanges: `videos=N exchanges=N`; `--show` lists per video
+  `12:30-14:05  Q 12:30-12:41  Nikhil Kamath -> Nikesh Arora` (unnamed voices as `SPEAKER_03`).
+  A podcast host should be the asker nearly everywhere.
+- profiles: `name samples mean_cosine nearest_other (cosine)`. `mean_cosine` is `-` with one
+  sample; a low mean for one person, or a very close `nearest_other`, suggests a wrong name or a
+  mixed voice. Narrators are not listed.
+- rebuild-profiles: `people_updated=N` (everyone recomputed)
 - show: per video, `SPEAKER_00  42:10 speaking  unknown` lines, most speaking time first; a
   2-person podcast should show 2 labels with most of the time (a few short extra labels are normal:
   intros, clips, overlap).

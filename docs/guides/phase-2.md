@@ -2,8 +2,8 @@
 
 Plumbing for steps 2a (audio), 2b (diarization) and 2d (speakers on chunks) of the plan in
 [docs/PLAN.md](../PLAN.md). Naming from a human reference, turn smoothing and the diarization
-benchmark are covered at the end. LLM / voice-match naming (2c) and the turn-aware chunker (2e)
-come next; this guide gets updated then.
+benchmark are covered at the end, followed by exchanges and the turn-aware chunker (2e). LLM /
+voice-match naming (2c) comes next; this guide gets updated then.
 
 ## What diarization is
 
@@ -87,7 +87,7 @@ One-time setup:
 ```bash
 brew install ffmpeg deno          # ffmpeg converts the audio; recent yt-dlp may need deno
 uv sync --extra diarize           # pyannote.audio + soundfile (pulls in torch, about 1-2 GB)
-uv run alembic upgrade head       # migration 0005
+uv run alembic upgrade head       # migrations 0005, 0006
 ```
 
 Then a Hugging Face token, once: create a read token at huggingface.co/settings/tokens, open
@@ -141,3 +141,35 @@ voice matching later. Chunks are re-tagged at the end.
 **Benchmark.** `uv run raven bench diarization` scores raw and merged turns against every reference
 whose video is diarized: DER (missed + false alarm + confusion, 0.25 s collar) and, per person,
 coverage and purity. Reports go to `bench/results/<timestamp>_diarization.md` / `.json`.
+
+## Exchanges and turns_v1 (2e)
+
+An **exchange** is a host's question and the answer that follows it. They are built from the
+smoothed turns with names (`raven.speakers.exchanges`):
+
+- the host is the channel's own person when they speak (e.g. "Nikhil Kamath" on "Nikhil Kamath Clips"),
+  otherwise the speaker who most often hands the floor to someone who then talks at length
+  (not "most runs": pyannote cuts a long answer at every "right, right", which made the guest
+  look like the host on the first real episode)
+- a host run of at most 45 s followed by someone else starts an exchange; the answer is everything
+  until the host speaks again or a narrator cuts in
+- a longer host run is the host explaining, not asking
+- interjections of at most 1.5 s ("Hm.", "Right.") do not split a speaker's run
+- narrators are not people: never asker or answerer, and no voice profile
+
+**turns_v1** cuts chunks with the same ideas: a speaker change ends a chunk, a short question stays
+with the start of its answer, and long answers are split with the pause rules (no overlap). Later
+parts of an answer carry `Q (asker): question` in `context`. It is embedded with the chunk, so a
+search phrased like the question finds every part, but quotes stay the exact captions. Without a
+diarization it uses the plain pause rules.
+
+**Why time-anchored:** chunk ids change on every re-chunk and differ per chunker, and an answer can
+span several chunks. `exchanges` rows store only video and times, so they survive re-chunking and
+serve every chunker; the Phase 3 agent can look up the question around any chunk's time.
+
+```bash
+uv run raven speakers exchanges --show
+uv run raven ingest chunk --chunker turns_v1             # once; diarize/name refresh them afterwards
+uv run raven speakers rebuild-profiles                   # once, to drop old narrator profiles
+uv run raven speakers profiles
+```

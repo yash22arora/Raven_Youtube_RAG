@@ -1,0 +1,128 @@
+# How Raven works
+
+One picture of the whole pipeline, from YouTube to an answer. **Keep it current**: whenever a
+stage, table, command or rule changes, update this file in the same change (see `CLAUDE.md`).
+
+Legend: solid boxes are **built**, dashed boxes are **planned**, the blue box is **next**.
+Cylinders are Postgres tables. Commands are `raven ...` (Typer CLI, run with `uv run`).
+
+```mermaid
+flowchart TD
+    %% ---------- sources ----------
+    YT[("YouTube")]
+    DAPI["YouTube Data API v3<br/>(key, quota)"]
+    WATCH["Watch page via yt-dlp<br/>(home IP only; a bot check / 429 stops the run)"]
+    YT --- DAPI
+    YT --- WATCH
+
+    %% ---------- Phase 1: ingestion ----------
+    subgraph P1["Phase 1 - Ingestion and chunking (built)"]
+        direction TB
+        CH["channels add<br/>@handle -> channel + uploads playlist"]
+        DISC["ingest discover<br/>pages uploads past Shorts (&lt;180 s skipped)"]
+        TR["ingest transcripts<br/>captions: manual EN > auto EN > manual HI > auto HI"]
+        CHAP["chapters<br/>1. parsed from description  2. YouTube's own via yt-dlp<br/>(3. LLM topics: parked)"]
+        CLEAN["clean captions<br/>html, tags, fillers, whitespace"]
+        CHUNK["ingest chunk --chunker ...<br/>time_window_v1 | pause_v1 (default) | semantic_v1/v2 | turns_v1"]
+        TOPICS["topics per chunk<br/>chapters a chunk overlaps by >= 3 s"]
+        CH --> DISC --> TR --> CLEAN --> CHUNK --> TOPICS
+        TR --> CHAP --> TOPICS
+    end
+    DAPI --> CH & DISC
+    WATCH --> TR & CHAP
+
+    %% ---------- Phase 2: speakers ----------
+    subgraph P2["Phase 2 - Speakers and conversation structure"]
+        direction TB
+        AUDIO["speakers fetch-audio<br/>yt-dlp -> 48 kbps 16 kHz mono MP3"]
+        DIAR["speakers diarize<br/>pyannote community-1 on the Mac<br/>turns + one voice embedding per label"]
+        MERGE["merge same-speaker pauses <= 1 s<br/>(at read time; raw turns stay stored)"]
+        NAME["speakers name --from-reference<br/>human annotation -> label = person (verified)<br/>voice profile = mean of verified samples"]
+        VMATCH["voice match across episodes<br/>label close to a known profile -> probable"]:::planned
+        LLMNAME["LLM names from title / intro<br/>-> probable"]:::planned
+        SPK["speakers on chunks<br/>people with >= 3 s inside the chunk<br/>(unnamed voices never shown as names)"]
+        HOST["host per video<br/>channel's own person, else most hand-offs"]
+        QTURN["question turns (2f)<br/>per turn, by anyone: '?', openers, short->long"]:::next
+        ROLES["roles per voice (2g)<br/>channel_hosts registry, recurrence, behaviour"]:::planned
+        EXCH["exchanges (time-anchored)<br/>question span, asker, answerers, kind"]
+        TURNS["turns_v1 chunks<br/>speaker change ends a chunk; question + start of answer together;<br/>later parts carry hidden context 'Q (asker): ...'"]
+        FACES["faces from video frames (2h)"]:::planned
+        AUDIO --> DIAR --> MERGE --> SPK
+        DIAR --> NAME --> SPK
+        VMATCH -.-> NAME
+        LLMNAME -.-> NAME
+        MERGE --> HOST --> EXCH
+        QTURN -.-> EXCH
+        ROLES -.-> HOST
+        EXCH --> TURNS
+        FACES -.-> NAME
+    end
+    WATCH --> AUDIO
+    TR --> TURNS
+
+    %% ---------- storage ----------
+    DB[("Postgres + pgvector<br/>channels, videos, transcripts (raw segments),<br/>transcript_chunks (text, context, topics[], speakers[], embedding, tsvector),<br/>diarizations, video_speakers, people, exchanges, embedding_cache")]
+    TOPICS --> DB
+    SPK --> DB
+    EXCH --> DB
+    TURNS --> DB
+    EMB["embeddings<br/>text-embedding-3-small, cached by sha256(text)<br/>embedded text = context + text"]
+    DB --> EMB --> DB
+
+    %% ---------- evaluation ----------
+    subgraph EVAL["Evaluation (built)"]
+        direction TB
+        BCH["bench chunkers<br/>golden time ranges -> recall, MAP, coverage@800 tokens<br/>finance set + podcast set (attribution, qa)"]
+        BDI["bench diarization<br/>human references -> DER, coverage, purity"]
+        BROLE["asker / role accuracy, leading-question recall"]:::next
+    end
+    DB --> BCH & BDI
+    DB -.-> BROLE
+
+    %% ---------- Phase 3: retrieval ----------
+    subgraph P3["Phase 3 - Retrieval agent (planned)"]
+        direction TB
+        Q["user question"]:::planned
+        AGENT["LangGraph agent"]:::planned
+        T1["search(query, speaker?, topic?, channel?, date?)<br/>BM25 + dense + hybrid, benchmarked"]:::planned
+        T2["get_exchange(video, t)<br/>the question / answer around a moment"]:::planned
+        T3["get_context(video, start, end)<br/>speaker-labelled transcript window"]:::planned
+        T4["get_turns(video, speaker)"]:::planned
+        Q --> AGENT
+        AGENT --> T1 & T2 & T3 & T4
+    end
+    DB -.-> T1 & T2 & T3 & T4
+
+    %% ---------- Phase 4-6: post-retrieval ----------
+    subgraph P4["Phases 4-6 - Claims, recency, grounding (planned)"]
+        direction TB
+        CLAIMS["claims with speakers<br/>stance, relation; leading question -> 'agreed with the framing'"]:::planned
+        RECENT["latest relevant view per speaker<br/>opinion timeline"]:::planned
+        RERANK["reranker"]:::planned
+        GROUND["citation validator + abstention"]:::planned
+        ANSWER["answer cards<br/>speaker, attribution state, 'watch from 08:42'"]:::planned
+        CLAIMS --> RECENT --> RERANK --> GROUND --> ANSWER
+    end
+    AGENT -.-> CLAIMS
+    DB -.-> CLAIMS
+
+    classDef planned stroke-dasharray: 5 5,fill:#f6f6f6,color:#555
+    classDef next fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+```
+
+## Stages in one line each
+
+| Stage | Code | Output |
+|---|---|---|
+| Discover | `raven.youtube.data_api`, `ingest.pipeline.discover_videos` | `videos` (long uploads only) |
+| Captions | `raven.youtube.transcripts`, `ingest.pipeline.fetch_transcripts` | `transcripts.segments` (raw, never edited) |
+| Chapters | `ingest.chapters`, `youtube.chapters` | `videos.chapters`, `chapters_source` |
+| Clean + chunk | `ingest.clean`, `ingest.chunking.*` | `transcript_chunks` per chunker |
+| Audio + diarize | `youtube.audio`, `speakers.diarize`, `speakers.pipeline` | `diarizations`, `video_speakers` |
+| Names | `speakers.reference`, `speakers.evaluate`, `speakers.pipeline.name_from_reference` | `video_speakers.person_id`, `people.voice_embedding` |
+| Structure | `speakers.turns`, `speakers.exchanges` | `exchanges`, chunk `speakers` |
+| Embeddings | `embeddings`, `bench.runner` | `transcript_chunks.embedding`, `embedding_cache` |
+| Evaluation | `bench.metrics`, `bench.runner`, `bench.diarization` | `bench/results/*`, `docs/experiments/*` |
+
+Runbooks for each stage: `skills/`. Plan and decisions: `docs/PLAN.md`. Where work stands:
+`docs/NEXT.md`.

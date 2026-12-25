@@ -15,6 +15,11 @@ Rules (the tests check them):
     V1. A person's voice profile is the mean of the L2-normalised embeddings of ALL their
         verified `video_speakers` rows that have an embedding; `voice_samples` is how many rows
         went in. It is recomputed from the rows, so re-running never double counts.
+    V2. A role voice (narrator, exchanges.is_role) is not a person: its profile is NULL and
+        voice_samples 0 (narrators differ per show, and their words aren't evidence).
+
+    X1. `exchanges` rows are derived from the named, smoothed turns (named_turns) and replaced as
+        a whole per video, after diarizing and after naming (names change asker and answerers).
 
     S1. A chunk lists a label only when it has a person AND attribution is not 'unknown', shown
         by the person's name. Everything else is left out, never shown as a name or as
@@ -26,14 +31,18 @@ import logging
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from itertools import combinations
 from pathlib import Path
+from typing import Any
 
 import numpy as np
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from raven.models import (
+    Channel,
     Diarization,
+    ExchangeRow,
     Person,
     Transcript,
     TranscriptChunk,
@@ -42,6 +51,7 @@ from raven.models import (
 )
 from raven.speakers.diarize import Diarizer
 from raven.speakers.evaluate import score_diarization
+from raven.speakers.exchanges import find_exchanges, is_role, pick_host, speaker_runs
 from raven.speakers.reference import Reference
 from raven.speakers.turns import MERGE_GAP_SECONDS, Turn, merge_turns, speakers_for_span
 from raven.youtube.audio import AudioFetchError, AudioSource, find_audio
@@ -70,6 +80,21 @@ class DiarizeReport:
 class SpeakerReport:
     videos: int = 0
     chunks_tagged: int = 0  # chunks that got at least one speaker
+
+
+@dataclass
+class ExchangeReport:
+    videos: int = 0
+    exchanges: int = 0
+
+
+@dataclass
+class ProfileCheck:
+    name: str
+    samples: int  # verified sample embeddings
+    mean_pairwise_cosine: float | None  # None with fewer than 2 samples
+    nearest_other: str | None  # the other person whose profile is closest
+    nearest_cosine: float | None
 
 
 @dataclass
@@ -215,7 +240,34 @@ def diarize_videos(
         if delete_audio:  # only after the diarization is safely stored
             path.unlink(missing_ok=True)
             report.audio_deleted += 1
+        # per video, so a crash on a later video never leaves this one without exchanges
+        build_exchanges(session, video_ids=[video.id])
+        refresh_turns_chunks(session, video.id)
     return report
+
+
+def refresh_turns_chunks(session: Session, video_id: int, chunker: Any = None) -> int:
+    """Re-chunk a video's turns_v1 chunks after its turns or names changed; returns chunks made.
+
+    turns_v1 boundaries and its "Q (<host>): ..." headers come from the speakers, so they go
+    stale when diarization or naming changes. Videos with no turns_v1 chunks are left alone (run
+    `ingest chunk --chunker turns_v1` to create them). Re-chunking costs no API call; new chunk
+    texts are embedded (through the cache) when the benchmark or retrieval next needs them.
+    """
+    from raven.ingest.chunking.registry import make_chunker  # local: ingest imports this module
+    from raven.ingest.pipeline import chunk_videos
+
+    has = session.scalar(
+        select(TranscriptChunk.id)
+        .where(TranscriptChunk.video_id == video_id, TranscriptChunk.chunker == "turns_v1")
+        .limit(1)
+    )
+    if has is None:
+        return 0
+    report = chunk_videos(
+        session, chunker or make_chunker("turns_v1"), rechunk=True, video_ids=[video_id]
+    )
+    return report.chunks
 
 
 def display_names(session: Session, video_id: int) -> dict[str, str]:
@@ -254,6 +306,67 @@ def video_speaker_context(
     return video_turns(diarization, merge_gap), display_names(session, video_id)
 
 
+def named_turns(
+    session: Session, video: Video, merge_gap: float = MERGE_GAP_SECONDS
+) -> list[Turn] | None:
+    """The smoothed turns with each label replaced by its person's name, else None.
+
+    A label without a person, or with attribution 'unknown', keeps its raw label (SPEAKER_03).
+    Returns None for a video without a diarization.
+    """
+    context = video_speaker_context(session, video.id, merge_gap)
+    if context is None:
+        return None
+    turns, names = context
+    return [Turn(t.start, t.end, names.get(t.label, t.label)) for t in turns]
+
+
+def video_host(session: Session, video: Video, turns: Sequence[Turn]) -> str | None:
+    """The host of this video's conversation: the channel's own person if they speak (e.g.
+    "Nikhil Kamath" on "Nikhil Kamath Clips"), else who hands the floor over most (exchanges R4).
+    Used by both the exchanges and the turns_v1 chunker so they agree."""
+    channel = session.get(Channel, video.channel_id)
+    preferred = [channel.name] if channel is not None and channel.name else []
+    return pick_host(speaker_runs(turns), preferred)
+
+
+def build_exchanges(
+    session: Session,
+    video_ids: Sequence[int] | None = None,
+    merge_gap: float = MERGE_GAP_SECONDS,
+) -> ExchangeReport:
+    """Replace the `exchanges` rows of every diarized video, commit per video (X1).
+
+    `video_ids` are database ids (videos.id), not YouTube ids.
+    """
+    query = select(Video).where(Video.id.in_(select(Diarization.video_id))).order_by(Video.id)
+    if video_ids is not None:
+        query = query.where(Video.id.in_(video_ids))
+    report = ExchangeReport()
+    for video in list(session.scalars(query)):
+        turns = named_turns(session, video, merge_gap)
+        assert turns is not None
+        found = find_exchanges(turns, host=video_host(session, video, turns))
+        session.execute(delete(ExchangeRow).where(ExchangeRow.video_id == video.id))
+        session.add_all(
+            ExchangeRow(
+                video_id=video.id,
+                start_seconds=e.start,
+                end_seconds=e.end,
+                question_start=e.question_start,
+                question_end=e.question_end,
+                asker=e.asker,
+                answerers=list(e.answerers),
+                kind=e.kind,
+            )
+            for e in found
+        )
+        session.commit()
+        report.videos += 1
+        report.exchanges += len(found)
+    return report
+
+
 def assign_chunk_speakers(
     session: Session,
     video_ids: Sequence[int] | None = None,
@@ -285,8 +398,8 @@ def assign_chunk_speakers(
     return report
 
 
-def update_voice_profile(session: Session, person: Person) -> None:
-    """Rebuild the person's voice profile from their verified rows (V1)."""
+def _unit_samples(session: Session, person: Person) -> list[np.ndarray]:
+    """The L2-normalised embeddings of the person's verified rows (V1)."""
     rows = session.scalars(
         select(VideoSpeaker)
         .where(
@@ -302,8 +415,61 @@ def update_voice_profile(session: Session, person: Person) -> None:
         norm = np.linalg.norm(v)
         if norm > 0:
             unit.append(v / norm)
+    return unit
+
+
+def update_voice_profile(session: Session, person: Person) -> None:
+    """Rebuild the person's voice profile from their verified rows (V1); none for roles (V2)."""
+    unit = [] if is_role(person.name) else _unit_samples(session, person)
     person.voice_embedding = [float(x) for x in np.mean(unit, axis=0)] if unit else None
     person.voice_samples = len(unit)
+
+
+def rebuild_voice_profiles(session: Session) -> int:
+    """Recompute every person's voice profile (V1, V2). Returns how many people were done."""
+    people = session.scalars(select(Person).order_by(Person.id)).all()
+    for person in people:
+        update_voice_profile(session, person)
+    session.commit()
+    return len(people)
+
+
+def _cosine(a: np.ndarray, b: np.ndarray) -> float:
+    return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b)))
+
+
+def profile_consistency(session: Session) -> list[ProfileCheck]:
+    """How alike each person's voice samples are, and who sounds closest to them. Read-only.
+
+    Roles are left out. Most samples first, then by name.
+    """
+    people = [p for p in session.scalars(select(Person)) if not is_role(p.name)]
+    profiles = {
+        p.name: np.asarray(p.voice_embedding, dtype=float)
+        for p in people
+        if p.voice_embedding is not None and np.linalg.norm(p.voice_embedding) > 0
+    }
+    checks = []
+    for person in people:
+        unit = _unit_samples(session, person)
+        pairs = [float(np.dot(a, b)) for a, b in combinations(unit, 2)]
+        own = profiles.get(person.name)
+        others = [
+            (_cosine(own, other), name)
+            for name, other in profiles.items()
+            if own is not None and name != person.name
+        ]
+        cosine, nearest = max(others, default=(None, None))
+        checks.append(
+            ProfileCheck(
+                name=person.name,
+                samples=len(unit),
+                mean_pairwise_cosine=float(np.mean(pairs)) if pairs else None,
+                nearest_other=nearest,
+                nearest_cosine=cosine,
+            )
+        )
+    return sorted(checks, key=lambda c: (-c.samples, c.name))
 
 
 def name_from_reference(
@@ -314,7 +480,8 @@ def name_from_reference(
     The video's smoothed turns are scored against the reference; each label that maps to a
     reference name gets that person (created if new), attribution 'verified', method 'manual' and
     confidence = the person's coverage (rounded to 3). Labels that map to nobody go back to
-    unknown, losing an earlier manual name. Voice profiles of everyone touched are rebuilt (V1).
+    unknown, losing an earlier manual name. Voice profiles of everyone touched are rebuilt (V1),
+    and the video's exchanges are rebuilt with the new names (X1).
     """
     video = session.scalar(select(Video).where(Video.youtube_video_id == reference.video_id))
     if video is None:
@@ -364,4 +531,6 @@ def name_from_reference(
         update_voice_profile(session, person)
     session.commit()
     tagged = assign_chunk_speakers(session, video_ids=[video.id], merge_gap=merge_gap)
+    build_exchanges(session, video_ids=[video.id], merge_gap=merge_gap)
+    refresh_turns_chunks(session, video.id)
     return NamingReport(reference.video_id, named, unmapped, tagged.chunks_tagged)

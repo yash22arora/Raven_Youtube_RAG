@@ -1,6 +1,6 @@
 ---
 name: raven-ingest
-description: Run Raven's Phase 1 ingestion: add YouTube channels, discover long videos, fetch captions (and YouTube chapters), chunk with pause_v1, attach chapter topics, check stats. Use when adding channels or videos to the corpus, or refreshing it.
+description: Run Raven's Phase 1 ingestion: add YouTube channels, discover long videos, fetch captions (and YouTube chapters), chunk with pause_v1 (or turns_v1 for diarized podcasts), attach chapter topics, check stats. Use when adding channels or videos to the corpus, or refreshing it.
 ---
 
 # Raven ingestion
@@ -28,6 +28,12 @@ uv run raven ingest stats                              # 6. check counts per cha
 - Keep batches small (`--limit 10`); YouTube flagged this IP before.
 - `ingest chunk` for a semantic chunker costs OpenAI embeddings (cached in `embedding_cache`);
   pause/time-window chunkers are free. Use `--rechunk` only to replace existing chunks.
+- Chunkers: `time_window_v1`, `pause_v1` (default), `semantic_v1`, `semantic_v2`, `turns_v1`.
+- **`turns_v1` follows who is speaking** and needs a diarization (`raven-speakers`; name the
+  voices first so headers carry names). A video without one falls back to plain pause rules
+  (no overlap). Videos that already have `turns_v1` chunks are skipped: after diarizing or naming,
+  re-run with `--rechunk`. Later parts of a long answer get `context` = `Q (asker): question`,
+  which is embedded with the chunk but never shown or quoted.
 - Chapter priority: description first, then YouTube's own chapters (`chapters_source`:
   description / youtube / none / NULL = not asked yet).
 

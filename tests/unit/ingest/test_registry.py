@@ -2,6 +2,7 @@ import pytest
 
 from raven.ingest.chunking import PauseChunker, SemanticChunker, TimeWindowChunker
 from raven.ingest.chunking.registry import CHUNKER_NAMES, make_chunker
+from raven.ingest.chunking.turns import TurnsChunker
 from raven.ingest.types import word_count
 
 
@@ -12,6 +13,7 @@ from raven.ingest.types import word_count
         ("pause_v1", PauseChunker),
         ("semantic_v1", SemanticChunker),
         ("semantic_v2", SemanticChunker),
+        ("turns_v1", TurnsChunker),
     ],
 )
 def test_builds_right_class(name: str, cls: type) -> None:
@@ -23,7 +25,7 @@ def test_builds_right_class(name: str, cls: type) -> None:
 
 
 def test_names_constant_matches() -> None:
-    assert CHUNKER_NAMES == ("time_window_v1", "pause_v1", "semantic_v1", "semantic_v2")
+    assert CHUNKER_NAMES == ("time_window_v1", "pause_v1", "semantic_v1", "semantic_v2", "turns_v1")
 
 
 def test_defaults() -> None:
@@ -32,6 +34,9 @@ def test_defaults() -> None:
     pause = make_chunker("pause_v1")
     assert (pause.max_tokens, pause.pause_seconds, pause.hard_gap_seconds) == (250, 1.0, 8.0)
     assert pause.overlap_segments == 1
+    turns = make_chunker("turns_v1", count_tokens=word_count)
+    assert (turns.max_tokens, turns.pause_seconds, turns.hard_gap_seconds) == (250, 1.0, 8.0)
+    assert turns.count_tokens is word_count
     embed = lambda texts: [[1.0] for _ in texts]  # noqa: E731
     assert make_chunker("semantic_v1", embed=embed).breakpoint_percentile == 90
     # v2 cuts only at the top 5% of meaning jumps: fewer, larger chunks than v1

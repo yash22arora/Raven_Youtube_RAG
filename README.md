@@ -4,6 +4,9 @@ Ask an investment question and get an answer built only from the latest discussi
 
 > Personal research tool. Not investment advice. Answers are limited to what the selected creators said.
 
+
+Overview of the whole pipeline: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Where work stands and what's next: [`docs/NEXT.md`](docs/NEXT.md).
+
 ## Status
 
 Phase 0 (scaffold) done. Phase 1 (ingestion + chunking) plumbing is built; the cleaning and chunking functions are Yash's to write, see [docs/guides/phase-1.md](docs/guides/phase-1.md). See [docs/PLAN.md](docs/PLAN.md) for the roadmap and design decisions.
@@ -55,7 +58,7 @@ uv run raven ingest chapters --fetch-missing --show   # also ask YouTube for the
 
 Who speaks when, found locally with pyannote from the video's audio (the YouTube captions stay
 the text). Voices are anonymous (`SPEAKER_00`) until named (from a human-annotated reference for now);
-`chunks.speakers` only lists named people. Needs the `0005` migration. Full guide: [docs/guides/phase-2.md](docs/guides/phase-2.md).
+`chunks.speakers` only lists named people. Needs the `0005` and `0006` migrations. Full guide: [docs/guides/phase-2.md](docs/guides/phase-2.md).
 
 Setup, once, on the Mac: `brew install ffmpeg deno`, `uv sync --extra diarize`, create a Hugging
 Face token, accept the terms of `pyannote/speaker-diarization-community-1`, put `HF_TOKEN` in `.env`.
@@ -69,6 +72,10 @@ uv run raven speakers diarize                   # turns + voice embeddings; tags
 uv run raven speakers show                      # labels, speaking time, names
 uv run raven speakers name --from-reference bench/diarization/VIDEO_ID.json   # names + voice profiles
 uv run raven bench diarization                  # DER / coverage / purity vs the human references
+uv run raven speakers exchanges --show          # who asked what, who answered (rebuilds them)
+uv run raven speakers profiles                  # voice profile consistency
+uv run raven speakers rebuild-profiles          # recompute profiles (narrators get none)
+uv run raven ingest chunk --chunker turns_v1    # speaker-aware chunks (refreshed automatically after diarize/name)
 ```
 
 ## Chunking benchmark

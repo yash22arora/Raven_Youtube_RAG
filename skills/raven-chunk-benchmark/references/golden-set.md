@@ -7,7 +7,10 @@ File: `bench/chunking_questions.jsonl`, one JSON object per line; lines starting
  "gold": [{"video_id": "5fdzDBvMvRs", "start": 405.6, "end": 437.0}], "notes": "optional"}
 ```
 
-- `type`: fact, number, opinion, explanation, comparison.
+- `type`: fact, number, opinion, explanation, comparison, and for podcasts `attribution`
+  ("what did <person> say about X": gold covers only that person's own words) and `qa`
+  ("how did <person> answer when <asker> asked about X": gold covers the question and the answer).
+- Podcast questions live in `bench/podcast_questions.jsonl` (run with `--questions`).
 - `gold`: **time ranges in the raw captions**, not chunk ids, so every chunker is judged the same.
   Several ranges = the answer appears in several places (several videos too).
 - A chunk is relevant when it overlaps any range by >= 3 s (or the whole range if shorter).

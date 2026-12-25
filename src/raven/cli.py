@@ -24,14 +24,25 @@ from raven.ingest.pipeline import (
     fetch_transcripts,
     fetch_youtube_chapters,
 )
-from raven.models import Channel, Transcript, TranscriptChunk, Video, VideoSpeaker
+from raven.models import (
+    Channel,
+    Diarization,
+    ExchangeRow,
+    Transcript,
+    TranscriptChunk,
+    Video,
+    VideoSpeaker,
+)
 from raven.speakers.diarize import PyannoteDiarizer
 from raven.speakers.pipeline import (
     NamingError,
     assign_chunk_speakers,
+    build_exchanges,
     diarize_videos,
     fetch_audio,
     name_from_reference,
+    profile_consistency,
+    rebuild_voice_profiles,
 )
 from raven.speakers.reference import ReferenceFileError, load_reference
 from raven.speakers.turns import MERGE_GAP_SECONDS
@@ -488,6 +499,66 @@ def speakers_show(
                 )
             if not rows:
                 typer.echo("  (not diarized)")
+
+
+@speakers_app.command("exchanges")
+def speakers_exchanges(
+    video: Annotated[
+        list[str] | None, typer.Option(help="YouTube video id (repeatable; default: all videos)")
+    ] = None,
+    show: Annotated[bool, typer.Option(help="Print each video's exchanges")] = False,
+) -> None:
+    """Rebuild who asked what and who answered, from the diarized videos' turns and names."""
+    with open_session() as session:
+        ids = _video_db_ids(session, video)
+        r = build_exchanges(session, video_ids=ids)
+        typer.echo(f"videos={r.videos} exchanges={r.exchanges}")
+        if not show:
+            return
+        diarized = select(Diarization.video_id)
+        query = select(Video).where(Video.id.in_(ids), Video.id.in_(diarized)).order_by(Video.id)
+        for v in session.scalars(query):
+            typer.echo(v.title)
+            rows = session.scalars(
+                select(ExchangeRow)
+                .where(ExchangeRow.video_id == v.id)
+                .order_by(ExchangeRow.start_seconds)
+            ).all()
+            for e in rows:
+                span = f"{format_timestamp(e.start_seconds)}-{format_timestamp(e.end_seconds)}"
+                asked = f"{format_timestamp(e.question_start)}-{format_timestamp(e.question_end)}"
+                typer.echo(f"  {span}  Q {asked}  {e.asker} -> {', '.join(e.answerers)}")
+            if not rows:
+                typer.echo("  (no exchanges)")
+
+
+@speakers_app.command("profiles")
+def speakers_profiles() -> None:
+    """Check voice profiles: how alike each person's samples are, and who sounds closest."""
+    with open_session() as session:
+        checks = profile_consistency(session)
+    if not checks:
+        typer.echo("no people yet (run `raven speakers name`)")
+        return
+
+    def number(x: float | None) -> str:
+        return "-" if x is None else f"{x:.2f}"
+
+    width = max(len("name"), *(len(c.name) for c in checks))
+    typer.echo(f"{'name':<{width}}  samples  mean_cosine  nearest_other (cosine)")
+    for c in checks:
+        nearest = f"{c.nearest_other} ({number(c.nearest_cosine)})" if c.nearest_other else "-"
+        typer.echo(
+            f"{c.name:<{width}}  {c.samples:>7}  {number(c.mean_pairwise_cosine):>11}  {nearest}"
+        )
+
+
+@speakers_app.command("rebuild-profiles")
+def speakers_rebuild_profiles() -> None:
+    """Recompute every person's voice profile from their verified samples (narrators get none)."""
+    with open_session() as session:
+        n = rebuild_voice_profiles(session)
+    typer.echo(f"people_updated={n}")
 
 
 @speakers_app.command("name")

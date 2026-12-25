@@ -105,3 +105,35 @@ Nikhil Kamath across the three (coverage / purity): 0.88 / 0.94, 0.82 / 0.87, 0.
 
 **Next:** fix narrator names; check that Nikhil's three voice samples are close to each other
 (voice matching across episodes); then exchanges and `turns_v1`.
+
+## Exp 3: voice profiles across episodes, and the first real exchanges (25 Dec 2026)
+
+**Voice profiles** (`raven speakers profiles`, after `rebuild-profiles` dropped the narrators):
+
+| person | samples | mean cosine between own samples | nearest other person (cosine) |
+|---|---|---|---|
+| Nikhil Kamath | 3 | **0.92** | Badshah (0.34) |
+| everyone else | 1 | - | 0.19-0.50 |
+
+- **Nikhil's voice is very stable across three different episodes and setups** (0.92), and the
+  closest *other* voice is far away (0.34; the closest pair of different people overall is 0.50,
+  Kumar Birla / Ranbir Kapoor). So matching a new episode's labels to known people by cosine is
+  realistic: a threshold around 0.7-0.75 sits well between "same person" and "different people".
+  One person with 3 samples is thin evidence; the threshold gets re-checked as more people repeat.
+
+**First real exchanges** (`speakers exchanges --show --video vPvnzWoK24Q`, pyannote turns):
+
+- **Bug: the guest was picked as host.** Every exchange read `Nikesh Arora -> Nikhil Kamath`.
+  The rule "host = most runs" works on my clean annotation, but pyannote cuts Nikesh's long
+  answers at every 2-second "right, right" from Nikhil, so Nikesh ended up with the most runs.
+- A "shortest median run" rule failed too, on CoolKWgGMiE: A R Rehman's voice is split into many
+  1-2 s fragments there (median 1.7 s), so he looked like the host.
+- **Fix:** the host is the channel's own person when they speak ("Nikhil Kamath" in the channel
+  name), else whoever most often hands the floor over (their run is followed by someone talking
+  at least 10 s and twice as long). On pyannote's CoolKWgGMiE turns this picks Nikhil
+  (19 hand-offs vs 9 for the next); on all three annotations too.
+- An extra unnamed label (SPEAKER_01) shows up among the answerers on vPvnzWoK24Q; it is likely a
+  split-off part of a known voice. Voice matching should absorb it later.
+
+**Next:** re-run `speakers exchanges` and re-chunk `turns_v1` with the fix; then podcast golden
+questions and turns_v1 vs pause_v1.

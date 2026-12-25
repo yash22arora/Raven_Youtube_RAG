@@ -12,6 +12,7 @@ import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 TokenCounter = Callable[[str], int]
 
@@ -36,6 +37,9 @@ class Chunk:
     first_segment: int  # index into the CLEANED segment list, inclusive
     last_segment: int  # inclusive
     token_count: int
+    # Text embedded together with `text` but never shown or quoted, e.g. "Q (Nikhil Kamath): ..."
+    # on the later parts of a long answer (turns_v1). None for every other chunker.
+    context: str | None = None
 
 
 def word_count(text: str) -> int:
@@ -87,6 +91,19 @@ def build_chunks(
             )
         )
     return chunks
+
+
+class HasContext(Protocol):
+    text: str
+    context: str | None
+
+
+def embedding_text(chunk: HasContext) -> str:
+    """What gets embedded for a chunk: its context (if any) above its text.
+
+    `text` alone stays the quote that is shown to people.
+    """
+    return f"{chunk.context}\n\n{chunk.text}" if chunk.context else chunk.text
 
 
 def load_segments(path: str | Path) -> list[Segment]:

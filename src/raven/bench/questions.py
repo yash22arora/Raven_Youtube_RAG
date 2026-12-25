@@ -3,7 +3,7 @@
 One JSON object per line:
 
     {"id": "q01", "question": "...", "answer": "short reference answer",
-     "type": "fact|number|opinion|explanation|comparison",
+     "type": "fact|number|opinion|explanation|comparison|attribution|qa",
      "gold": [{"video_id": "abc123", "start": 312.0, "end": 371.5}], "notes": "optional"}
 
 The answer is stored as TIME RANGES (not chunk ids) because every chunker cuts differently.
@@ -16,7 +16,9 @@ from pathlib import Path
 
 from raven.bench.metrics import GoldSpan
 
-QUESTION_TYPES = ("fact", "number", "opinion", "explanation", "comparison")
+# attribution: "what did <person> say about X" (gold = that person's own words only)
+# qa: "how did <person> answer when <asker> asked about X" (gold = the question and the answer)
+QUESTION_TYPES = ("fact", "number", "opinion", "explanation", "comparison", "attribution", "qa")
 
 
 class QuestionFileError(ValueError):
