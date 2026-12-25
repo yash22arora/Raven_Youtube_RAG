@@ -124,13 +124,15 @@ class ExchangeScore:
     asker_right: int = 0
     asker_wrong: int = 0  # named, but not the person who asked
     asker_unknown: int = 0  # the voice is not named (SPEAKER_xx): unknown, not wrong
+    # (outcome, gold start, gold end, gold asker, exchange asker or "") for wrong/unknown/missed
+    errors: list = field(default_factory=list, repr=False)
 
     def add(self, o: "ExchangeScore") -> None:
         for k in vars(self):
             setattr(self, k, getattr(self, k) + getattr(o, k))
 
     def as_dict(self) -> dict:
-        d = dict(vars(self))
+        d = {k: v for k, v in vars(self).items() if k != "errors"}
         d["precision"] = self.found / self.exchanges if self.exchanges else 0.0
         d["recall"] = self.found / self.gold if self.gold else 0.0
         d["asker_accuracy"] = self.asker_right / self.found if self.found else 0.0
@@ -158,6 +160,7 @@ def score_exchanges(
                 best = i
                 break
         if best is None:
+            score.errors.append(("missed", g["start"], g["end"], g["label"], ""))
             continue
         used.add(best)
         score.found += 1
@@ -166,6 +169,8 @@ def score_exchanges(
             score.asker_right += 1
         elif asker.startswith("SPEAKER_"):
             score.asker_unknown += 1
+            score.errors.append(("unknown", g["start"], g["end"], g["label"], asker))
         else:
             score.asker_wrong += 1
+            score.errors.append(("wrong", g["start"], g["end"], g["label"], asker))
     return score

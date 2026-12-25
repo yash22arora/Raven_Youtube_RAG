@@ -145,3 +145,40 @@ candidates from 54 to 50, with F1 unchanged at 0.93.
   question scores don't measure.
 - **Stored exchanges with the host rules plus cuts:** 178 across the 3 episodes on pyannote's
   turns, against 124 gold questions. The end-to-end comparison is `bench exchanges` (below).
+
+## Exp 5: exchanges end to end on pyannote's turns, host vs LLM (26 Dec 2026)
+
+Yash rebuilt the stored exchanges both ways and scored them with `raven bench exchanges`
+(`bench/results/20261226-024103_exchanges.md`, `..._024843_exchanges.md`). The LLM run made 393
+new calls ($0.125): the prompts differ from Exp 3 because these are pyannote's turns with names.
+
+| labeler | exchanges | found P / R | asker right / wrong / unknown | asker acc | correct recall |
+|---|---|---|---|---|---|
+| host (2e rules + cuts) | 178 | 0.54 / 0.77 | 91 / 5 / 0 | 0.95 | 0.73 |
+| llm (2f labels, anyone asks) | 207 | 0.52 / 0.87 | 95 / 12 / 1 | 0.88 | 0.77 |
+
+Per episode, wrong askers (host → llm):
+- **5WOTYJKKits:** 4 → 7
+- **CoolKWgGMiE:** 0 → 1
+- **vPvnzWoK24Q:** 1 → 4
+
+The same comparison on the human turns (offline, from the cached labels): host 91 right / 4
+wrong, LLM 103 right / 3 wrong. I also checked first-fit against best-overlap matching in the
+scorer; it gives identical numbers, so the matching isn't the cause.
+
+**What I read from it**
+- **On human turns the LLM labeler is better,** with more right askers and fewer wrong ones. On
+  pyannote's turns it finds more questions (recall 0.87 vs 0.77, 4 more right askers), but
+  **wrong askers more than double (5 → 12)**.
+- **The cause is diarization, not the labeler.** The LLM labeler takes the asker from pyannote's
+  speaker for the question turn. The host rules never let a guest ask, so a diarization slip
+  on a short question can't make a guest the asker. Short question turns are exactly where
+  pyannote is weakest.
+- **Unknown beats wrong (principle 4), so `question_labeler` stays `host` for now.** The LLM
+  labeler becomes the default only once its wrong askers are no higher than the host rules'.
+- **Precision is low for both (0.52-0.54).** pyannote yields 178-207 exchanges against 124 gold
+  questions (136 for the LLM on human turns), because split turns create extra hand-offs.
+- **Next:** list the 12 wrong askers (`bench exchanges --show`) and look at why each happened.
+  A likely generic fix is to mark the asker `unknown` when the question run is short and
+  pyannote's label for it is uncertain (overlaps another voice, or disagrees with the caption
+  `>>` markers), rather than trusting the label.

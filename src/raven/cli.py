@@ -718,6 +718,9 @@ def bench_exchanges(
     reference_dir: Annotated[
         Path, typer.Option(help="Folder of human-annotated episodes with question labels")
     ] = Path("bench/diarization"),
+    show: Annotated[
+        bool, typer.Option(help="List each wrong / unknown asker and missed question")
+    ] = False,
 ) -> None:
     """Score the stored exchanges (pyannote turns + names) against the gold question turns."""
     from datetime import datetime
@@ -741,6 +744,7 @@ def bench_exchanges(
 
     total = ExchangeScore()
     sources: set[str] = set()
+    errors: list[str] = []
     with open_session() as session:
         for path in paths:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -754,9 +758,30 @@ def bench_exchanges(
             )
             total.add(s)
             lines.append(row(data["video_id"], s))
+            if show and s.errors:
+                errors.append(f"\n## {data['video_id']}\n")
+                for outcome, gs, ge, gold_asker, asker in s.errors:
+                    ex = session.scalars(
+                        select(ExchangeRow).where(
+                            ExchangeRow.video_id == v.id,
+                            ExchangeRow.question_end >= gs - 3,
+                            ExchangeRow.question_start <= ge + 3,
+                        )
+                    ).all()
+                    near = "; ".join(
+                        f"{format_timestamp(e.question_start)}-{format_timestamp(e.question_end)}"
+                        f" {e.asker} -> {', '.join(e.answerers)}"
+                        for e in ex
+                    )
+                    errors.append(
+                        f"- {outcome}: gold {format_timestamp(gs)}-{format_timestamp(ge)} "
+                        f"{gold_asker}"
+                        + (f", exchange asker {asker}" if asker else "")
+                        + (f" | nearby: {near}" if near else "")
+                    )
     lines.append(row("**all**", total))
     report = f"# Exchanges vs gold questions (labeler: {', '.join(sorted(sources)) or '-'})\n\n"
-    report += "\n".join(lines) + "\n"
+    report += "\n".join(lines) + "\n" + "\n".join(errors) + ("\n" if errors else "")
     typer.echo(report)
     out = Path("bench/results") / f"{datetime.now():%Y%m%d-%H%M%S}_exchanges.md"
     out.parent.mkdir(parents=True, exist_ok=True)

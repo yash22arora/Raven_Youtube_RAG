@@ -82,3 +82,16 @@ def test_score_exchanges_end_to_end_separates_wrong_from_unknown_askers():
     assert (s.found, s.gold, s.exchanges) == (3, 3, 4)
     assert (s.asker_right, s.asker_wrong, s.asker_unknown) == (1, 1, 1)
     assert s.as_dict()["correct_recall"] == 1 / 3
+
+
+def test_score_exchanges_lists_the_errors():
+    from raven.bench.question_turns import score_exchanges
+
+    gold = [
+        {"start": 0, "end": 5, "label": N, "question": True},
+        {"start": 60, "end": 64, "label": G, "question": True},
+        {"start": 90, "end": 95, "label": N, "question": True},
+    ]
+    s = score_exchanges([(60.0, 64.0, N), (90.0, 95.0, "SPEAKER_02")], gold)
+    assert [e[0] for e in s.errors] == ["missed", "wrong", "unknown"]
+    assert "errors" not in s.as_dict()

@@ -43,12 +43,15 @@ defaults to `auto` (turns_v1 where diarized, else pause_v1); diarizing creates t
      offline); LLM answers are cached in `llm_cache` (migration 0007); `exchanges.source` and
      `confidence` are stored. Added `raven bench exchanges`, which scores the stored exchanges
      end to end against gold, with asker right / wrong / unknown.
-   - **Yash:** `uv run alembic upgrade head`, then
-     `uv run raven speakers exchanges --labeler host && uv run raven bench exchanges` (baseline),
-     then `uv run raven speakers exchanges --labeler llm && uv run raven bench exchanges`
-     (about $0.08). Paste both tables. Agent logs them as questions Exp 5.
-   - **Agent, after that:** make `turns_v1` bind any asker's question to its answer (from the
-     stored exchanges), then decide whether `question_labeler` should default to llm.
+   - **Done 26 Dec, questions Exp 5** (end to end on pyannote's turns): LLM recall 0.87 vs 0.77,
+     but wrong askers 12 vs 5 (host). Diarization slips on short question turns become wrong
+     askers once guests can ask. `question_labeler` stays `host`.
+   - **Yash:** `uv run raven speakers exchanges --labeler llm && uv run raven bench exchanges
+     --show` (all cached, free). Paste the "wrong" lines.
+   - **Agent, then:** asker confidence. Mark the asker `unknown` when a short question run has an
+     uncertain speaker label (overlap with another voice, caption `>>` markers disagreeing),
+     measured on wrong / unknown. Then `turns_v1` binds any asker's question to its answer,
+     and we decide the default labeler.
 2. **Agent, automatic naming v1** (`docs/PLAN.md` step 2f+): voice match + name from the
    title / description / intro, unknown when unsure, measured leave-one-out on the 3 episodes.
 3. **Yash:** 2-3 non-Nikhil shows of different formats (co-hosted podcast, panel, third-party

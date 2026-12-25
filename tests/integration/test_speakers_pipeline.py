@@ -1142,7 +1142,9 @@ def test_cli_bench_exchanges_scores_stored_exchanges(db_session, tmp_path, monke
     use_session(monkeypatch, db_session)
     monkeypatch.chdir(tmp_path)
 
-    result = CliRunner().invoke(cli.app, ["bench", "exchanges", "--reference-dir", str(refs)])
+    result = CliRunner().invoke(
+        cli.app, ["bench", "exchanges", "--reference-dir", str(refs), "--show"]
+    )
 
     assert result.exit_code == 0, result.output
     assert "| t | 1 | 1 | 1.00 / 1.00 | 1 / 0 / 0 | 1.00 | 1.00 |" in result.output
