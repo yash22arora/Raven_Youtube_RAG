@@ -52,6 +52,8 @@ uv run raven speakers exchanges --show            # [--video VIDEO_ID ...] rebui
 uv run raven speakers profiles                    # is each voice profile consistent? who sounds closest?
 uv run raven speakers eval-questions               # 2f: question turns vs gold, rules (free)
 uv run raven speakers eval-questions --labeler llm # same with the LLM labeler (cached in data/cache/)
+uv run raven speakers exchanges --labeler llm      # exchanges from LLM question labels (anyone asks; llm_cache)
+uv run raven bench exchanges                       # stored exchanges vs gold: asker right / wrong / unknown
 uv run raven speakers rebuild-profiles            # recompute all profiles (run once after this rule changed)
 ```
 

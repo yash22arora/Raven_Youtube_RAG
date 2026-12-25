@@ -153,3 +153,19 @@ def test_a_long_turn_is_a_question_only_if_its_ending_reads_like_one():
     always_yes = lambda s, u: {"question": True, "kind": "follow_up", "confidence": 0.9}  # noqa: E731
     assert llm_label(a, segs, turns, always_yes) == Label(False, "none", "llm", 0.9)
     assert llm_label(b, segs, turns, always_yes) == Label(True, "follow_up", "llm", 0.9)
+
+
+def test_exchanges_from_labels_use_whoever_asked():
+    from raven.speakers.exchanges import Exchange
+    from raven.speakers.questions import exchanges_from_labels
+
+    turns = [Turn(0, 4, N), Turn(4, 30, G), Turn(30, 34, G), Turn(34, 36, B), Turn(36, 70, N)]
+    segs = [seg("Why?", 0, 4), seg("Because.", 4, 26), seg("And you, Badshah?", 30, 4)]
+    segs += [seg("Sure.", 34, 2), seg("Long reply", 36, 34)]
+    cands = find_candidates(turns, segs)
+    labels = {c.start: rule_label(c) for c in cands}
+    found = exchanges_from_labels([(c, labels[c.start]) for c in cands])
+    # Q6: N asks G; G's run ends with a question, so N's exchange ends with that run and G's
+    # exchange starts: the asker is always the speaker of the question run
+    assert found[0] == Exchange(0, 34, 0, 4, N, (G,), "qa", "rules", None)
+    assert found[1].asker == G and found[1].answerers == (B, N)

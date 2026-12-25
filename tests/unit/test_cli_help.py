@@ -30,6 +30,7 @@ COMMANDS = [
     ["bench"],
     ["bench", "chunkers"],
     ["bench", "diarization"],
+    ["bench", "exchanges"],
 ]
 
 

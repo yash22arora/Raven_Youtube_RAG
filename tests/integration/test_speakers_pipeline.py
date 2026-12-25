@@ -784,6 +784,74 @@ def test_build_exchanges_replaces_rows_and_skips_undiarized_videos(db_session, t
     assert build_exchanges(db_session, video_ids=[]).videos == 0
 
 
+def test_build_exchanges_stops_at_conversation_cuts(db_session, tmp_path):
+    # compilation: clip 1 is SPEAKER_00 asking SPEAKER_01, clip 2 (chapter at 60 s) is a new
+    # person. Without the cut SPEAKER_02's clip would be the tail of the first exchange.
+    turns = [Turn(0.0, 5.0, "SPEAKER_00"), Turn(5.0, 55.0, "SPEAKER_01")]
+    turns += [Turn(60.0, 120.0, "SPEAKER_02")]
+    video = transcribed(db_session, "a")
+    give_audio(tmp_path, "a")
+    diarize_videos(db_session, FakeDiarizer(turns, {}), tmp_path)
+    video.chapters = [
+        {"start": 0.0, "end": 60.0, "title": "one"},
+        {"start": 60.0, "end": 120.0, "title": "two"},
+    ]
+    db_session.flush()
+
+    build_exchanges(db_session)
+
+    assert [(e[0], e[1], e[5]) for e in exchanges_of(db_session, video)] == [
+        (0.0, 55.0, ["SPEAKER_01"])
+    ]
+
+
+def _talk_video(session, tmp_path):
+    video = make_video(session, make_channel(session), title="A podcast")
+    video.youtube_video_id = "t"
+    segs = [
+        {"text": "So why did you leave Google?", "start": 0.0, "duration": 40.0},
+        {"text": "Because it was time.", "start": 40.0, "duration": 20.0},
+        {"text": "Thanks for that.", "start": 60.0, "duration": 4.0},
+        {"text": "Anytime.", "start": 64.0, "duration": 6.0},
+    ]
+    session.add(Transcript(video_id=video.id, language="en", is_generated=True, segments=segs))
+    session.flush()
+    give_audio(tmp_path, "t")
+    turns = [Turn(0.0, 40.0, "SPEAKER_00"), Turn(40.0, 60.0, "SPEAKER_01")]
+    turns += [Turn(60.0, 64.0, "SPEAKER_00"), Turn(64.0, 70.0, "SPEAKER_01")]
+    diarize_videos(session, FakeDiarizer(turns, {}), tmp_path)
+    return video
+
+
+def test_build_exchanges_with_the_llm_labeler_stores_source_and_kind(db_session, tmp_path):
+    from raven.models import LLMCache
+
+    video = _talk_video(db_session, tmp_path)
+    prompts = []
+
+    def fake(system, user):
+        prompts.append(user)
+        q = "leave Google" in user.split("Turn to judge")[1]
+        return {"question": q, "kind": "qa" if q else "none", "confidence": 0.9}
+
+    report = build_exchanges(db_session, labeler="llm", model=fake)
+
+    rows = db_session.scalars(select(ExchangeRow).where(ExchangeRow.video_id == video.id)).all()
+    assert [(r.asker, r.answerers, r.kind, r.source, r.confidence) for r in rows] == [
+        ("SPEAKER_00", ["SPEAKER_01"], "qa", "llm", 0.9)
+    ]
+    assert (report.videos, report.exchanges) == (1, 1)
+    assert len(prompts) == 3  # every hand-off answered for 3 s or more is asked about
+    assert db_session.query(LLMCache).count() == 0  # a plain callable: the caller owns caching
+
+
+def test_build_exchanges_with_rules_needs_no_model(db_session, tmp_path):
+    video = _talk_video(db_session, tmp_path)
+    build_exchanges(db_session, labeler="rules")
+    rows = db_session.scalars(select(ExchangeRow).where(ExchangeRow.video_id == video.id)).all()
+    assert [(r.asker, r.source) for r in rows] == [("SPEAKER_00", "rules")]
+
+
 # ---------------------------------------------------------------- voice profiles (V2)
 
 
@@ -949,9 +1017,9 @@ def test_cli_exchanges_rebuilds_and_shows(db_session, tmp_path, monkeypatch):
 
     assert result.exit_code == 0, result.output
     assert result.output == (
-        "videos=1 exchanges=1\n"
+        "videos=1 exchanges=1 labeler=host\n"
         "WTF with a guest\n"
-        "  00:00-01:00  Q 00:00-00:40  Nikhil Kamath -> SPEAKER_01\n"
+        "  00:00-01:00  Q 00:00-00:40  Nikhil Kamath -> SPEAKER_01  [qa]\n"
     )
 
 
@@ -1055,3 +1123,26 @@ def test_ingest_chunk_auto_uses_turns_v1_where_diarized_else_pause_v1(
     made = {(c.video_id, c.chunker) for c in db_session.scalars(select(TranscriptChunk))}
     assert made == {(diarized.id, "turns_v1"), (plain.id, "pause_v1")}
     assert "turns_v1: 1 videos" in result.output and "pause_v1: 1 videos" in result.output
+
+
+def test_cli_bench_exchanges_scores_stored_exchanges(db_session, tmp_path, monkeypatch):
+    video = _talk_video(db_session, tmp_path)
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath")
+    build_exchanges(db_session, labeler="rules")
+    refs = tmp_path / "refs"
+    refs.mkdir()
+    gold = {
+        "video_id": "t",
+        "turns": [
+            {"start": 0, "end": 40, "label": "Nikhil Kamath", "question": True},
+            {"start": 40, "end": 60, "label": "Guest"},
+        ],
+    }
+    (refs / "t.json").write_text(json.dumps(gold))
+    use_session(monkeypatch, db_session)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(cli.app, ["bench", "exchanges", "--reference-dir", str(refs)])
+
+    assert result.exit_code == 0, result.output
+    assert "| t | 1 | 1 | 1.00 / 1.00 | 1 / 0 / 0 | 1.00 | 1.00 |" in result.output

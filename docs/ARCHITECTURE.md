@@ -44,7 +44,7 @@ flowchart TD
         HOST["host per video<br/>channel's own person, else most hand-offs"]
         QTURN["question turns (2f)<br/>hand-offs answered 3 s+ are candidates<br/>LLM labels question + kind from a tagged passage<br/>turns over 45 s need a question ending<br/>(rules = free fallback); asker = diarized speaker"]:::next
         ROLES["roles per voice (2g)<br/>channel_hosts registry, recurrence, behaviour"]:::planned
-        EXCH["exchanges (time-anchored)<br/>question span, asker, answerers, kind"]
+        EXCH["exchanges (time-anchored)<br/>question span, asker, answerers, kind<br/>stop at conversation cuts (chapter where the people change)"]
         TURNS["turns_v1 chunks<br/>speaker change ends a chunk; question + start of answer together;<br/>later parts carry hidden context 'Q (asker): ...'<br/>built on diarize, rebuilt on naming"]
         FACES["faces from video frames (2h)"]:::planned
         AUDIO --> DIAR --> MERGE --> SPK
@@ -61,7 +61,7 @@ flowchart TD
     TR --> TURNS
 
     %% ---------- storage ----------
-    DB[("Postgres + pgvector<br/>channels, videos, transcripts (raw segments),<br/>transcript_chunks (text, context, topics[], speakers[], embedding, tsvector),<br/>diarizations, video_speakers, people, exchanges, embedding_cache")]
+    DB[("Postgres + pgvector<br/>channels, videos, transcripts (raw segments),<br/>transcript_chunks (text, context, topics[], speakers[], embedding, tsvector),<br/>diarizations, video_speakers, people, exchanges (source: host / rules / llm),<br/>embedding_cache, llm_cache")]
     TOPICS --> DB
     SPK --> DB
     EXCH --> DB
@@ -74,9 +74,11 @@ flowchart TD
         direction TB
         BCH["bench chunkers<br/>golden time ranges -> recall, MAP, coverage@800 tokens<br/>finance set + podcast set (attribution, qa)<br/>+ speaker purity for named-speaker questions"]
         BDI["bench diarization<br/>human references -> DER, coverage, purity"]
-        BROLE["asker / role accuracy, leading-question recall"]:::next
+        BQ["speakers eval-questions<br/>question turns vs gold (human turns): P / R / F1, kind"]
+        BEX["bench exchanges<br/>stored exchanges vs gold, end to end:<br/>asker right / wrong / unknown"]
+        BROLE["role accuracy (2g)"]:::planned
     end
-    DB --> BCH & BDI
+    DB --> BCH & BDI & BEX
     DB -.-> BROLE
 
     %% ---------- Phase 3: retrieval ----------
@@ -120,9 +122,9 @@ flowchart TD
 | Clean + chunk | `ingest.clean`, `ingest.chunking.*`; `chunking.preferred` picks turns_v1 (diarized) else pause_v1 | `transcript_chunks` per chunker |
 | Audio + diarize | `youtube.audio`, `speakers.diarize`, `speakers.pipeline` | `diarizations`, `video_speakers` |
 | Names | `speakers.reference`, `speakers.evaluate`, `speakers.pipeline.name_from_reference` | `video_speakers.person_id`, `people.voice_embedding` |
-| Structure | `speakers.turns`, `speakers.exchanges` | `exchanges`, chunk `speakers` |
+| Structure | `speakers.turns`, `speakers.exchanges`, `speakers.questions` (candidates, rule / LLM labels), `llm` | `exchanges` (+ `source`, `confidence`), `llm_cache`, chunk `speakers` |
 | Embeddings | `embeddings`, `bench.runner` | `transcript_chunks.embedding`, `embedding_cache` |
-| Evaluation | `bench.metrics`, `bench.runner`, `bench.diarization` | `bench/results/*`, `docs/experiments/*` |
+| Evaluation | `bench.metrics`, `bench.runner`, `bench.diarization`, `bench.question_turns` | `bench/results/*`, `docs/experiments/*` |
 
 Runbooks for each stage: `skills/`. Plan and decisions: `docs/PLAN.md`. Where work stands:
 `docs/NEXT.md`.

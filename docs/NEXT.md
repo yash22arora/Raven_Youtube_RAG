@@ -35,11 +35,20 @@ defaults to `auto` (turns_v1 where diarized, else pause_v1); diarizing creates t
      non-Nikhil shows. About $0.08 for 3 episodes.
    - **Yash:** re-chunk after the `>>` split: `uv run raven ingest chunk --rechunk`, then
      `uv run raven ingest chunk --chunker pause_v1 --rechunk`.
-   - **Agent, next:** end exchanges and candidates at chapter boundaries in compilations (the
-     compilation scores 0.70). Then exchanges that don't assume who asks (asker = whoever spoke the question;
-     answer = until the next question), built on the labels. `turns_v1` binds any asker's
-     question to its answer. Store the labels (a migration). Score asker accuracy on pyannote's
-     turns end to end.
+   - **Done 26 Dec:** conversation cuts (exchanges R7). Re-run: F1 unchanged at 0.81, still
+     kept for exchange integrity. Questions Exp 4.
+   - **Done 26 Dec:** exchanges built from the question labels (`speakers.questions` Q6). The asker
+     is whoever spoke the question; the labeler comes from `speakers exchanges --labeler
+     host|rules|llm` (default `question_labeler` = host, so diarize and naming stay free and
+     offline); LLM answers are cached in `llm_cache` (migration 0007); `exchanges.source` and
+     `confidence` are stored. Added `raven bench exchanges`, which scores the stored exchanges
+     end to end against gold, with asker right / wrong / unknown.
+   - **Yash:** `uv run alembic upgrade head`, then
+     `uv run raven speakers exchanges --labeler host && uv run raven bench exchanges` (baseline),
+     then `uv run raven speakers exchanges --labeler llm && uv run raven bench exchanges`
+     (about $0.08). Paste both tables. Agent logs them as questions Exp 5.
+   - **Agent, after that:** make `turns_v1` bind any asker's question to its answer (from the
+     stored exchanges), then decide whether `question_labeler` should default to llm.
 2. **Agent, automatic naming v1** (`docs/PLAN.md` step 2f+): voice match + name from the
    title / description / intro, unknown when unsure, measured leave-one-out on the 3 episodes.
 3. **Yash:** 2-3 non-Nikhil shows of different formats (co-hosted podcast, panel, third-party

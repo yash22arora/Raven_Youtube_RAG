@@ -11,6 +11,7 @@ from pathlib import Path
 
 from raven.ingest.clean import clean_segments
 from raven.ingest.types import load_segments
+from raven.speakers.exchanges import conversation_cuts
 from raven.speakers.questions import (
     QuestionScore,
     find_candidates,
@@ -19,6 +20,19 @@ from raven.speakers.questions import (
     score_labels,
 )
 from raven.speakers.reference import load_reference
+
+
+def _chapters(transcript: Path) -> list[dict]:
+    """The exported chapters (any source), else the ones written in the description."""
+    import json
+
+    from raven.ingest.chapters import parse_chapters
+
+    data = json.loads(transcript.read_text(encoding="utf-8"))
+    if data.get("chapters"):
+        return data["chapters"]
+    duration = float(data.get("duration_seconds") or 0)
+    return [c.to_dict() for c in parse_chapters(data.get("description"), duration)]
 
 
 @dataclass
@@ -54,8 +68,10 @@ def evaluate_question_turns(
     for path in reference_paths:
         ref = load_reference(path)
         raw_turns = json.loads(Path(path).read_text(encoding="utf-8"))["turns"]
-        segments = clean_segments(load_segments(transcripts_dir / f"{ref.video_id}.json"))
-        candidates = find_candidates(ref.turns, segments)
+        transcript = transcripts_dir / f"{ref.video_id}.json"
+        segments = clean_segments(load_segments(transcript))
+        cuts = conversation_cuts(_chapters(transcript), ref.turns)
+        candidates = find_candidates(ref.turns, segments, cuts)
         if labeler == "llm":
             assert model is not None
             labelled = [(c, llm_label(c, segments, ref.turns, model)) for c in candidates]
@@ -96,3 +112,60 @@ def render_markdown(ev: QuestionEval, cost_line: str = "") -> str:
     if cost_line:
         lines += ["", cost_line]
     return "\n".join(lines) + "\n"
+
+
+@dataclass
+class ExchangeScore:
+    """Stored exchanges (pyannote turns + names) against the gold question turns, end to end."""
+
+    gold: int = 0  # gold question turns
+    exchanges: int = 0
+    found: int = 0  # gold questions matched by an exchange's question span
+    asker_right: int = 0
+    asker_wrong: int = 0  # named, but not the person who asked
+    asker_unknown: int = 0  # the voice is not named (SPEAKER_xx): unknown, not wrong
+
+    def add(self, o: "ExchangeScore") -> None:
+        for k in vars(self):
+            setattr(self, k, getattr(self, k) + getattr(o, k))
+
+    def as_dict(self) -> dict:
+        d = dict(vars(self))
+        d["precision"] = self.found / self.exchanges if self.exchanges else 0.0
+        d["recall"] = self.found / self.gold if self.gold else 0.0
+        d["asker_accuracy"] = self.asker_right / self.found if self.found else 0.0
+        d["correct_recall"] = self.asker_right / self.gold if self.gold else 0.0
+        return d
+
+
+def score_exchanges(
+    exchanges: Sequence[tuple[float, float, str]],
+    gold_turns: Sequence[dict],
+    tolerance: float = 3.0,
+) -> ExchangeScore:
+    """Match each gold question turn to at most one exchange (question_start, question_end,
+    asker): the question spans overlap by at least 1 s, or their ends are within `tolerance`."""
+    gold = sorted((t for t in gold_turns if t.get("question")), key=lambda t: t["start"])
+    score = ExchangeScore(gold=len(gold), exchanges=len(exchanges))
+    used: set[int] = set()
+    for g in gold:
+        best = None
+        for i, (qs, qe, _) in enumerate(exchanges):
+            if i in used:
+                continue
+            overlap = min(qe, g["end"]) - max(qs, g["start"])
+            if overlap >= 1.0 or abs(qe - g["end"]) <= tolerance:
+                best = i
+                break
+        if best is None:
+            continue
+        used.add(best)
+        score.found += 1
+        asker = exchanges[best][2]
+        if asker == g["label"]:
+            score.asker_right += 1
+        elif asker.startswith("SPEAKER_"):
+            score.asker_unknown += 1
+        else:
+            score.asker_wrong += 1
+    return score

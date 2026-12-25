@@ -375,6 +375,7 @@ def ingest_export(out_dir: Path) -> None:
                 "published_at": video.published_at.isoformat(),
                 "duration_seconds": video.duration_seconds,
                 "description": video.description,
+                "chapters": video.chapters,
             }
             (out_dir / f"{video_id}.json").write_text(
                 json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -525,12 +526,32 @@ def speakers_exchanges(
         list[str] | None, typer.Option(help="YouTube video id (repeatable; default: all videos)")
     ] = None,
     show: Annotated[bool, typer.Option(help="Print each video's exchanges")] = False,
+    labeler: Annotated[
+        str | None,
+        typer.Option(help="host (2e), rules or llm (2f; OpenAI, cached in llm_cache)"),
+    ] = None,
 ) -> None:
     """Rebuild who asked what and who answered, from the diarized videos' turns and names."""
+    from raven.llm import DBCachedJSON, OpenAIJSON, cost_usd
+
+    labeler = labeler or get_settings().question_labeler
+    if labeler not in ("host", "rules", "llm"):
+        raise typer.BadParameter("labeler must be host, rules or llm")
     with open_session() as session:
         ids = _video_db_ids(session, video)
-        r = build_exchanges(session, video_ids=ids)
-        typer.echo(f"videos={r.videos} exchanges={r.exchanges}")
+        model = None
+        if labeler == "llm":
+            if not get_settings().openai_api_key:
+                raise typer.BadParameter("OPENAI_API_KEY is not set")
+            model = DBCachedJSON(OpenAIJSON(), session)
+        r = build_exchanges(session, video_ids=ids, labeler=labeler, model=model)
+        typer.echo(f"videos={r.videos} exchanges={r.exchanges} labeler={labeler}")
+        if model is not None:
+            cost = cost_usd(model.model, model.usage)
+            typer.echo(
+                f"model {model.model}: {model.misses} calls, {model.hits} from cache"
+                + (f", about ${cost:.3f}" if cost is not None else "")
+            )
         if not show:
             return
         diarized = select(Diarization.video_id)
@@ -545,7 +566,9 @@ def speakers_exchanges(
             for e in rows:
                 span = f"{format_timestamp(e.start_seconds)}-{format_timestamp(e.end_seconds)}"
                 asked = f"{format_timestamp(e.question_start)}-{format_timestamp(e.question_end)}"
-                typer.echo(f"  {span}  Q {asked}  {e.asker} -> {', '.join(e.answerers)}")
+                typer.echo(
+                    f"  {span}  Q {asked}  {e.asker} -> {', '.join(e.answerers)}  [{e.kind}]"
+                )
             if not rows:
                 typer.echo("  (no exchanges)")
 
@@ -688,6 +711,57 @@ def bench_diarization(
     md_path, json_path = write_report(result, out)
     typer.echo(render_text(result))
     typer.echo(f"\nreport: {md_path}\njson:   {json_path}")
+
+
+@bench_app.command("exchanges")
+def bench_exchanges(
+    reference_dir: Annotated[
+        Path, typer.Option(help="Folder of human-annotated episodes with question labels")
+    ] = Path("bench/diarization"),
+) -> None:
+    """Score the stored exchanges (pyannote turns + names) against the gold question turns."""
+    from datetime import datetime
+
+    from raven.bench.question_turns import ExchangeScore, score_exchanges
+
+    paths = sorted(reference_dir.glob("*.json"))
+    lines = [
+        "| episode | gold | exchanges | found P / R | asker right / wrong / unknown | "
+        "asker acc | correct recall |",
+        "|---|---|---|---|---|---|---|",
+    ]
+
+    def row(name: str, s: ExchangeScore) -> str:
+        d = s.as_dict()
+        return (
+            f"| {name} | {s.gold} | {s.exchanges} | {d['precision']:.2f} / {d['recall']:.2f} | "
+            f"{s.asker_right} / {s.asker_wrong} / {s.asker_unknown} | {d['asker_accuracy']:.2f} | "
+            f"{d['correct_recall']:.2f} |"
+        )
+
+    total = ExchangeScore()
+    sources: set[str] = set()
+    with open_session() as session:
+        for path in paths:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            v = session.scalar(select(Video).where(Video.youtube_video_id == data["video_id"]))
+            if v is None:
+                continue
+            rows = session.scalars(select(ExchangeRow).where(ExchangeRow.video_id == v.id)).all()
+            sources |= {r.source for r in rows}
+            s = score_exchanges(
+                [(r.question_start, r.question_end, r.asker) for r in rows], data["turns"]
+            )
+            total.add(s)
+            lines.append(row(data["video_id"], s))
+    lines.append(row("**all**", total))
+    report = f"# Exchanges vs gold questions (labeler: {', '.join(sorted(sources)) or '-'})\n\n"
+    report += "\n".join(lines) + "\n"
+    typer.echo(report)
+    out = Path("bench/results") / f"{datetime.now():%Y%m%d-%H%M%S}_exchanges.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(report, encoding="utf-8")
+    typer.echo(f"report: {out}")
 
 
 @bench_app.command("chunkers")

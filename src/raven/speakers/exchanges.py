@@ -25,6 +25,11 @@ Rules (the tests check each one):
   R5. A host run of at most MAX_QUESTION_SECONDS followed by someone else's run starts an
       exchange. Its answer is every following run until the host's next run or a role voice.
   R6. A longer host run is not a question (the host is explaining): it starts no exchange.
+  R7. Conversation cuts: in a compilation, a chapter start where the people change (someone
+      speaks only before it and someone else only after it, at least CUT_MIN_SECONDS each) is
+      a hard stop like a role voice. Runs, exchanges and question candidates never cross it,
+      and a turn across it is split there. Chapters with the same people on both sides (an
+      interview's topic chapters) are not cuts: an answer can run across them.
 """
 
 import re
@@ -34,6 +39,7 @@ from dataclasses import dataclass
 from raven.speakers.turns import Turn
 
 INTERJECTION_SECONDS = 1.5
+CUT_MIN_SECONDS = 5.0
 HANDOFF_MIN_SECONDS = 10.0
 MAX_QUESTION_SECONDS = 45.0
 _ROLE = re.compile(r"narrator", re.IGNORECASE)
@@ -60,27 +66,68 @@ class Exchange:
     asker: str
     answerers: tuple[str, ...]
     kind: str = "qa"
+    source: str = "host"  # how the question was decided: host (R4-R6), rules or llm (2f)
+    confidence: float | None = None
 
 
-def _segments(turns: Iterable[Turn]) -> list[Turn | None]:
-    """Sorted turns, with each role voice replaced by None (a hard stop) (R1)."""
-    out: list[Turn | None] = []
+def _segments(turns: Iterable[Turn], cuts: Sequence[float] = ()) -> list[Turn | None]:
+    """Sorted turns, with each role voice and each cut as None (a hard stop) (R1, R7)."""
+    cuts = sorted(cuts)
+    pieces: list[Turn] = []
     for t in sorted(turns, key=lambda t: (t.start, t.end)):
+        start = t.start
+        for c in cuts:
+            if start < c < t.end:
+                pieces.append(Turn(start, c, t.label))
+                start = c
+        pieces.append(Turn(start, t.end, t.label))
+    out: list[Turn | None] = []
+    k = 0
+    for t in pieces:
+        while k < len(cuts) and t.start >= cuts[k]:
+            out.append(None)
+            k += 1
         out.append(None if is_role(t.label) else t)
     return out
+
+
+def conversation_cuts(chapters: Sequence[dict] | None, turns: Sequence[Turn]) -> list[float]:
+    """Chapter starts where the people change (R7); [] without chapters."""
+    if not chapters:
+        return []
+    chs = sorted(chapters, key=lambda c: c["start"])
+
+    def people(start: float, end: float) -> set[str]:
+        secs: dict[str, float] = {}
+        for t in turns:
+            if is_role(t.label):
+                continue
+            o = min(end, t.end) - max(start, t.start)
+            if o > 0:
+                secs[t.label] = secs.get(t.label, 0.0) + o
+        return {p for p, s in secs.items() if s >= CUT_MIN_SECONDS}
+
+    cuts: list[float] = []
+    for prev, cur in zip(chs, chs[1:], strict=False):
+        before = people(prev["start"], cur["start"])
+        after = people(cur["start"], cur.get("end") or cur["start"])
+        if before - after and after - before:
+            cuts.append(float(cur["start"]))
+    return cuts
 
 
 def speaker_runs(
     turns: Iterable[Turn],
     interjection: float = INTERJECTION_SECONDS,
     keep_short: Callable[[Turn], bool] | None = None,
+    cuts: Sequence[float] = (),
 ) -> list[Run | None]:
     """Runs of one speaker (R2-R3); None marks a role voice between runs (R1).
 
     `keep_short(turn)`: True keeps a short turn that R2 would absorb, e.g. "Why?" read from the
     captions (raven.speakers.questions); without it R2 goes by time alone.
     """
-    items = _segments(turns)
+    items = _segments(turns, cuts)
     # R2: drop short turns sandwiched between two turns of one other speaker.
     kept: list[Turn | None] = []
     for i, t in enumerate(items):
@@ -136,9 +183,10 @@ def find_exchanges(
     preferred: Sequence[str] = (),
     max_question: float = MAX_QUESTION_SECONDS,
     interjection: float = INTERJECTION_SECONDS,
+    cuts: Sequence[float] = (),
 ) -> list[Exchange]:
-    """Question + answer exchanges in time order (R1-R6)."""
-    runs = speaker_runs(turns, interjection)
+    """Question + answer exchanges in time order (R1-R7)."""
+    runs = speaker_runs(turns, interjection, cuts=cuts)
     host = host or pick_host(runs, preferred)
     if host is None:
         return []

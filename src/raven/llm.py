@@ -111,3 +111,31 @@ class FileCachedJSON:
     @property
     def usage(self) -> Usage:
         return getattr(self.inner, "usage", Usage())
+
+
+class DBCachedJSON:
+    """Like FileCachedJSON, but the answers live in Postgres (`llm_cache`), for the pipeline."""
+
+    def __init__(self, inner: Any, session: Any) -> None:
+        self.inner = inner
+        self.model = getattr(inner, "model", "")
+        self.session = session
+        self.hits = self.misses = 0
+
+    def __call__(self, system: str, user: str) -> dict:
+        from raven.models import LLMCache
+
+        key = hashlib.sha256(f"{system}\n{user}".encode()).hexdigest()
+        row = self.session.get(LLMCache, (self.model, key))
+        if row is not None:
+            self.hits += 1
+            return row.answer
+        answer = self.inner(system, user)
+        self.misses += 1
+        self.session.add(LLMCache(model=self.model, prompt_hash=key, answer=answer))
+        self.session.flush()
+        return answer
+
+    @property
+    def usage(self) -> Usage:
+        return getattr(self.inner, "usage", Usage())

@@ -228,6 +228,7 @@ def test_exchanges_default_to_qa_and_go_with_their_video(db_session):
     db_session.flush()
     db_session.refresh(row)
     assert (row.kind, row.answerers) == ("qa", ["Guest", "SPEAKER_02"])
+    assert (row.source, row.confidence) == ("host", None)
     assert row.created_at is not None
     indexdef = db_session.execute(
         text("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_exchanges_video_start'")
@@ -250,3 +251,12 @@ def test_chunk_context_defaults_to_null_and_is_not_searched(db_session):
         )
     ).all()
     assert found == []
+
+
+def test_llm_cache_is_keyed_by_model_and_prompt_hash(db_session):
+    from raven.models import LLMCache
+
+    db_session.add(LLMCache(model="m", prompt_hash="h" * 64, answer={"question": True}))
+    db_session.flush()
+    row = db_session.get(LLMCache, ("m", "h" * 64))
+    assert row.answer == {"question": True} and row.created_at is not None

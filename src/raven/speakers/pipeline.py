@@ -39,6 +39,9 @@ import numpy as np
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from raven.config import get_settings
+from raven.ingest.clean import clean_segments
+from raven.ingest.types import Segment
 from raven.models import (
     Channel,
     Diarization,
@@ -51,7 +54,19 @@ from raven.models import (
 )
 from raven.speakers.diarize import Diarizer
 from raven.speakers.evaluate import score_diarization
-from raven.speakers.exchanges import find_exchanges, is_role, pick_host, speaker_runs
+from raven.speakers.exchanges import (
+    conversation_cuts,
+    find_exchanges,
+    is_role,
+    pick_host,
+    speaker_runs,
+)
+from raven.speakers.questions import (
+    exchanges_from_labels,
+    find_candidates,
+    llm_label,
+    rule_label,
+)
 from raven.speakers.reference import Reference
 from raven.speakers.turns import MERGE_GAP_SECONDS, Turn, merge_turns, speakers_for_span
 from raven.youtube.audio import AudioFetchError, AudioSource, find_audio
@@ -325,15 +340,38 @@ def video_host(session: Session, video: Video, turns: Sequence[Turn]) -> str | N
     return pick_host(speaker_runs(turns), preferred)
 
 
+def _clean_transcript(session: Session, video: Video) -> list[Segment]:
+    transcript = session.scalars(
+        select(Transcript)
+        .where(Transcript.video_id == video.id)
+        .order_by(Transcript.fetched_at.desc(), Transcript.id.desc())
+    ).first()
+    if transcript is None:
+        return []
+    return clean_segments(
+        [Segment(s["text"], float(s["start"]), float(s["duration"])) for s in transcript.segments]
+    )
+
+
 def build_exchanges(
     session: Session,
     video_ids: Sequence[int] | None = None,
     merge_gap: float = MERGE_GAP_SECONDS,
+    labeler: str | None = None,
+    model: Callable[[str, str], dict] | None = None,
 ) -> ExchangeReport:
     """Replace the `exchanges` rows of every diarized video, commit per video (X1).
 
-    `video_ids` are database ids (videos.id), not YouTube ids.
+    `video_ids` are database ids (videos.id), not YouTube ids. `labeler` (default: the
+    `question_labeler` setting): "host" (2e host rules R4-R6), or "rules" / "llm" (2f: every
+    hand-off labelled from what was said, asked by anyone; raven.speakers.questions Q6).
+    "llm" needs `model`; the CLI passes OpenAI behind the llm_cache table.
     """
+    labeler = labeler or get_settings().question_labeler
+    if labeler not in ("host", "rules", "llm"):
+        raise ValueError(f"unknown labeler {labeler!r}: use host, rules or llm")
+    if labeler == "llm" and model is None:
+        raise ValueError("the llm labeler needs a model")
     query = select(Video).where(Video.id.in_(select(Diarization.video_id))).order_by(Video.id)
     if video_ids is not None:
         query = query.where(Video.id.in_(video_ids))
@@ -341,7 +379,18 @@ def build_exchanges(
     for video in list(session.scalars(query)):
         turns = named_turns(session, video, merge_gap)
         assert turns is not None
-        found = find_exchanges(turns, host=video_host(session, video, turns))
+        cuts = conversation_cuts(video.chapters, turns)
+        if labeler == "host":
+            found = find_exchanges(turns, host=video_host(session, video, turns), cuts=cuts)
+        else:
+            segments = _clean_transcript(session, video)
+            candidates = find_candidates(turns, segments, cuts)
+            if labeler == "llm":
+                assert model is not None
+                labelled = [(c, llm_label(c, segments, turns, model)) for c in candidates]
+            else:
+                labelled = [(c, rule_label(c)) for c in candidates]
+            found = exchanges_from_labels(labelled)
         session.execute(delete(ExchangeRow).where(ExchangeRow.video_id == video.id))
         session.add_all(
             ExchangeRow(
@@ -353,6 +402,8 @@ def build_exchanges(
                 asker=e.asker,
                 answerers=list(e.answerers),
                 kind=e.kind,
+                source=e.source,
+                confidence=e.confidence,
             )
             for e in found
         )

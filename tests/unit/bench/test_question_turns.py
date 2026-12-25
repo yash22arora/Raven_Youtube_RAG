@@ -59,3 +59,26 @@ def test_cli_rules_run_writes_a_report(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     assert "| **all** | 1 | 1.00 | 1.00 | 1.00 |" in result.output
     assert list((tmp_path / "bench" / "results").glob("*_questions_rules.md"))
+
+
+def test_score_exchanges_end_to_end_separates_wrong_from_unknown_askers():
+    from raven.bench.question_turns import score_exchanges
+
+    gold = [
+        {"start": 0, "end": 5, "label": N, "question": True},
+        {"start": 5, "end": 60, "label": G},
+        {"start": 60, "end": 64, "label": G, "question": True},  # guest asks host
+        {"start": 64, "end": 90, "label": N},
+        {"start": 90, "end": 95, "label": N, "question": True},
+        {"start": 95, "end": 120, "label": G},
+    ]
+    exchanges = [
+        (0.5, 5.8, N),  # right
+        (60.2, 64.4, N),  # wrong asker (the host rules' mistake on guest questions)
+        (90.0, 95.0, "SPEAKER_03"),  # found, asker not named: unknown, not wrong
+        (30.0, 33.0, N),  # no gold question there
+    ]
+    s = score_exchanges(exchanges, gold)
+    assert (s.found, s.gold, s.exchanges) == (3, 3, 4)
+    assert (s.asker_right, s.asker_wrong, s.asker_unknown) == (1, 1, 1)
+    assert s.as_dict()["correct_recall"] == 1 / 3

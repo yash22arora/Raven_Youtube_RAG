@@ -204,6 +204,9 @@ class ExchangeRow(Base):
     asker: Mapped[str] = mapped_column(Text)
     answerers: Mapped[list[str]] = mapped_column(ARRAY(Text))
     kind: Mapped[str] = mapped_column(String(16), server_default="qa")
+    # How the question was decided: "host" (2e host rules), "rules" or "llm" (2f labelers)
+    source: Mapped[str] = mapped_column(String(16), server_default="host")
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -237,6 +240,17 @@ class QueryLog(Base):
     retrieved: Mapped[list | None] = mapped_column(JSONB)  # chunk ids + scores per stage
     answer: Mapped[str | None] = mapped_column(Text)
     latency_ms: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class LLMCache(Base):
+    """Every LLM answer paid for (raven.llm.DBCachedJSON), keyed by model + prompt hash."""
+
+    __tablename__ = "llm_cache"
+
+    model: Mapped[str] = mapped_column(String(64), primary_key=True)
+    prompt_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    answer: Mapped[dict] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

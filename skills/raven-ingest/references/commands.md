@@ -12,7 +12,7 @@ Run `uv run raven <group> <command> --help` for the authoritative list.
 | `ingest chunk` | `--chunker auto\|NAME` (default `auto`), `--rechunk` | `auto`: `turns_v1` for diarized videos, `pause_v1` for the rest (Exp 3). Named: `time_window_v1`, `pause_v1`, `semantic_v1`, `semantic_v2`, `turns_v1` (speaker-aware; without diarization it is plain pause rules) |
 | `ingest chapters` | `--video ID` (repeatable), `--show`, `--fetch-missing`, `--delay 2.0` | re-tags every chunk's `topics`; `--show` prints chapters with their source |
 | `ingest stats` | | per channel: transcript statuses, chunks per chunker |
-| `ingest export-transcripts OUT_DIR` | | one JSON per video (segments, title, channel, published_at, duration, description) |
+| `ingest export-transcripts OUT_DIR` | | one JSON per video (segments, title, channel, published_at, duration, description, chapters) |
 | `chunks show VIDEO_ID --chunker NAME` | `--limit 20` | eyeball chunk boundaries |
 
 Transcript statuses: `pending`, `fetched`, `unavailable` (no captions), `failed` (retry with `--retry-failed`).

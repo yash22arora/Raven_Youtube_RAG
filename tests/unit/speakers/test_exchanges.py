@@ -94,3 +94,34 @@ def test_question_with_no_answer_is_not_an_exchange():
 
 def test_roles():
     assert is_role("Narrator") and is_role("AI Narrator") and not is_role("Nikhil Kamath")
+
+
+# --- R7: conversation cuts (compilations) --------------------------------------------------
+
+
+def test_a_cut_ends_a_run_and_any_exchange_across_it():
+    from raven.speakers.exchanges import conversation_cuts
+
+    # clip 1: N asks G; clip 2 (new chapter at 60 s): H talks. Without the cut H's monologue
+    # would be the end of N's exchange with G.
+    turns = [Turn(0, 5, N), Turn(5, 55, G), Turn(60, 120, H), Turn(120, 125, N), Turn(125, 180, H)]
+    chapters = [{"start": 0, "end": 60, "title": "a"}, {"start": 60, "end": 180, "title": "b"}]
+    cuts = conversation_cuts(chapters, turns)
+    assert cuts == [60]
+    found = find_exchanges(turns, host=N, cuts=cuts)
+    assert [(e.start, e.end, e.answerers) for e in found] == [(0, 55, (G,)), (120, 180, (H,))]
+
+
+def test_a_chapter_change_with_the_same_people_is_not_a_cut():
+    from raven.speakers.exchanges import conversation_cuts
+
+    # an interview's topic chapters: same two people on both sides, so no cut (an answer may
+    # run across a chapter start)
+    turns = [Turn(0, 5, N), Turn(5, 70, G), Turn(70, 75, N), Turn(75, 130, G)]
+    chapters = [{"start": 0, "end": 60, "title": "a"}, {"start": 60, "end": 130, "title": "b"}]
+    assert conversation_cuts(chapters, turns) == []
+
+
+def test_a_turn_across_a_cut_is_split_there():
+    runs = speaker_runs([Turn(0, 100, G)], cuts=[40])
+    assert runs == [speaker_runs([Turn(0, 40, G)])[0], None, speaker_runs([Turn(40, 100, G)])[0]]

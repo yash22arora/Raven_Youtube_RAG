@@ -27,6 +27,10 @@ Rules (the tests check each one):
       ending reads like one (Q3). Without it the model calls the end of long answers
       "follow_up" whenever someone else then talks (Exp 3). Its confidence is no help there:
       0.85-0.95 on right and wrong answers alike, so it is stored but not used.
+  Q6. exchanges_from_labels: every candidate labelled a question is an exchange, asked by the
+      speaker of its run (anyone). Its answer is the following runs until the asker speaks
+      again, cut short after a run that is itself a labelled question by someone else (that
+      run hands the floor on and starts the next exchange).
 """
 
 import re
@@ -34,7 +38,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 
 from raven.ingest.types import Segment
-from raven.speakers.exchanges import MAX_QUESTION_SECONDS, is_role, speaker_runs
+from raven.speakers.exchanges import MAX_QUESTION_SECONDS, Exchange, is_role, speaker_runs
 from raven.speakers.passages import render_passage
 from raven.speakers.turns import Turn, label_segments
 
@@ -98,10 +102,15 @@ def reads_like_question(text: str) -> bool:
     )
 
 
-def find_candidates(turns: Sequence[Turn], segments: Sequence[Segment]) -> list[Candidate]:
-    """Q1-Q2: every hand-off that the others answer for a while, in time order."""
+def find_candidates(
+    turns: Sequence[Turn], segments: Sequence[Segment], cuts: Sequence[float] = ()
+) -> list[Candidate]:
+    """Q1-Q2: every hand-off that the others answer for a while, in time order. `cuts`:
+    conversation cuts (exchanges R7), which no answer runs across."""
     runs = speaker_runs(
-        turns, keep_short=lambda t: reads_like_question(_text_in(segments, t.start, t.end))
+        turns,
+        keep_short=lambda t: reads_like_question(_text_in(segments, t.start, t.end)),
+        cuts=cuts,
     )
     out: list[Candidate] = []
     for i, run in enumerate(runs):
@@ -199,6 +208,36 @@ def llm_label(
     if question is False:
         return Label(False, "none", "llm", confidence)
     return Label(False, "none", "llm", None)
+
+
+def exchanges_from_labels(labelled: Sequence[tuple[Candidate, Label]]) -> list[Exchange]:
+    """Q6."""
+    questions = sorted(((c, lab) for c, lab in labelled if lab.question), key=lambda x: x[0].start)
+    out: list[Exchange] = []
+    for i, (c, lab) in enumerate(questions):
+        end, answerers = c.answer_end, c.answerers
+        for nxt, _ in questions[i + 1 :]:
+            if nxt.start >= c.answer_end:
+                break
+            if nxt.speaker != c.speaker and nxt.start >= c.end:
+                end = nxt.end
+                cut = answerers.index(nxt.speaker) + 1 if nxt.speaker in answerers else None
+                answerers = answerers[:cut] if cut else answerers
+                break
+        out.append(
+            Exchange(
+                c.start,
+                end,
+                c.start,
+                c.end,
+                c.speaker,
+                answerers,
+                lab.kind,
+                lab.source,
+                lab.confidence,
+            )
+        )
+    return out
 
 
 @dataclass

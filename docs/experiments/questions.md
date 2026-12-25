@@ -119,3 +119,29 @@ By episode, F1 (rules → LLM → LLM + guard):
 **Decision:** the LLM with the long-turn guard becomes the 2f labeler, and the text rules stay
 as the free fallback. It's re-checked on the first non-Nikhil shows before anything is built
 on its kinds.
+
+## Exp 4: conversation cuts in compilations (26 Dec 2026, rules done, LLM re-run pending)
+
+**Rule R7 (`exchanges.conversation_cuts`):** a chapter start is a hard stop when the people
+change across it: someone speaks only before it and someone else only after it, at least 5 s
+each. Exchanges and question candidates never cross a cut. Topic chapters in an interview
+have the same people on both sides, so they are not cuts. Results:
+- **5WOTYJKKits:** 16 chapters (from the description), 5 cuts.
+- **vPvnzWoK24Q:** 22 chapters, 0 cuts, as it should be.
+- **CoolKWgGMiE:** its chapters come from YouTube (yt-dlp) and only reached the export with
+  the 26 Dec change, so it needs a re-export.
+
+The rules scores don't change, since rules read only the turn. For the LLM, 14 prompts change
+(the answer span shown is shorter), costing about $0.005.
+
+**Result** (Yash re-exported and re-ran it: 19 new calls, $0.007,
+`bench/results/20261226-022420_questions_llm.md`): overall F1 stays at 0.81. Kind accuracy
+rises from 0.65 to 0.66, and claim/open accuracy from 0.82 to 0.83. 5WOTYJKKits goes from 0.70
+to 0.69 (P 0.73, R 0.66, kind accuracy 0.67). CoolKWgGMiE's YouTube chapters cut its
+candidates from 54 to 50, with F1 unchanged at 0.93.
+- **Cuts don't move question F1 here.** The remaining errors in the compilation are genuinely
+  ambiguous clipped dialogue, plus some gold noise. Cuts stay because they keep exchanges from
+  chaining one clip's question to another clip's speaker, which is a structural fix the
+  question scores don't measure.
+- **Stored exchanges with the host rules plus cuts:** 178 across the 3 episodes on pyannote's
+  turns, against 124 gold questions. The end-to-end comparison is `bench exchanges` (below).
