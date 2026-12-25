@@ -1,0 +1,121 @@
+# Question-turn experiments (step 2f)
+
+Gold labels are in `bench/diarization/*.json`: `"question": true`, `"question_kind"` (qa /
+follow_up / leading / challenge) and `"question_confidence": "low"` when unsure. There are 305
+candidate turns (any turn followed by a different person) across the 3 Nikhil Kamath episodes,
+and 126 of them are questions. The labels were read without seeing any detector's guesses,
+and I re-read every `leading` turn. Yash reviewed 30 turns on 26 Dec (`bench/diarization/question_review.md`). He changed 8 of
+my 30 labels: 4 question/not-a-question flips and 4 kind changes, 6 of the 8 involving
+`leading` or `challenge`. After the fixes there are 124 questions. Those reviewed turns carry
+`"question_reviewed": true` and a `question_note`.
+
+## Exp 1: rules only, on the human turns (26 Dec 2026, prototype)
+
+**Setup:** the detector runs on the reference turns, not pyannote's, so this measures the
+question rules alone. Captions give the text (each caption line goes to the turn holding its
+midpoint). A turn followed by someone else is a question if any of these hold:
+- a `?` in its last two sentences;
+- one of the last two sentences starts with a question word (English, or Hinglish: kya, kaise,
+  kyun, kab, kahan, kaun, kitna, kis);
+- a Hinglish question word appears anywhere in those sentences;
+- it contains a prompt phrase ("tell me", "explain", "walk me through", "talk about", "batao").
+
+The others must then talk for at least 3 s before the asker speaks again. Variant "+ hand-off"
+also counts a turn of at most 20 s followed by at least 10 s from someone else (and at least
+twice as long) as a question. Two things were fixed on the way: a short turn that reads like a
+question is no longer swallowed as an interjection (R2 in `exchanges.py`; "Why?" and "Sorry?" were
+vanishing), and the answer length now adds up every following run until the asker speaks again.
+
+| episode | format | gold questions | text rules P / R / F1 | + hand-off P / R / F1 |
+|---|---|---|---|---|
+| CoolKWgGMiE | AI compilation | 27 | 0.79 / 0.56 / 0.65 | 0.76 / 0.81 / 0.79 |
+| 5WOTYJKKits | marriage compilation, guests ask too | 41 | 0.83 / 0.49 / 0.62 | 0.61 / 0.66 / 0.64 |
+| vPvnzWoK24Q | one-on-one | 58 | 0.77 / 0.74 / 0.75 | 0.70 / 0.90 / 0.79 |
+
+**What I read from it**
+- **The rules top out around F1 0.65-0.79.** What they miss is mostly prompts phrased as
+  statements ("It says that you only met your wife...", "I've heard this from so many people")
+  and question words that slid into the next turn's caption line. Adding more rules would fit
+  these 3 episodes, not podcasts in general.
+- **The hand-off rule is a good proposer** (recall 0.66-0.90) **but a poor judge**: in the
+  compilation, guests' short remarks followed by someone else's story look like questions.
+- **About 3-14% of caption lines straddle a speaker change** (5% CoolKWgGMiE, 14% 5WOTYJKKits,
+  3% vPvnzWoK24Q, by human turns). Edge words land in the wrong person's line, e.g. Nikhil's
+  "three or four times pre marriage" sits in Kumar Birla's line. The auto-captioned episodes
+  mark speaker changes with `>>`; the manual one (vPvnzWoK24Q) has no markers.
+
+**Next:** decide between rules only and rules that propose hand-offs plus an LLM that labels
+each one (question?, kind, asker) from a speaker-tagged passage (`speakers.passages`). Then
+measure that LLM on the same gold.
+
+## Exp 2: rules baseline in code, after the `>>` split (26 Dec 2026)
+
+**Changes since Exp 1:**
+- **Captions are split at `>>`** (`ingest.clean` rule 5). The share of words in lines that span
+  two speakers drops from 4.5% to 1.1% (CoolKWgGMiE) and from 12.2% to 6.0% (5WOTYJKKits).
+  vPvnzWoK24Q has manual captions with no markers, so it stays at 2.7%.
+- **Gold has Yash's corrections.**
+- **The detector is now `speakers.questions`,** run by `raven speakers eval-questions` on the
+  human turns.
+
+| episode | candidates | P | R | F1 | F1 (confident gold) |
+|---|---|---|---|---|---|
+| 5WOTYJKKits | 63 | 0.67 | 0.54 | 0.59 | 0.62 |
+| CoolKWgGMiE | 54 | 0.75 | 0.69 | 0.72 | 0.74 |
+| vPvnzWoK24Q | 121 | 0.75 | 0.74 | 0.74 | 0.77 |
+| **all** | 238 | 0.73 | 0.66 | **0.69** | 0.72 |
+
+- **Ceiling:** the candidate step reaches 110 of the 124 gold questions (recall 0.89). The other
+  14 are answered for under 3 s or end more than 2 s from a candidate, so no labeler can get
+  them. With a perfect labeler, F1 would be about 0.94.
+- **Kind accuracy is low for rules (0.48) by construction:** rules call every question `qa`.
+- **Leading vs challenge is the fuzziest call,** even between Yash and me. The primary metric
+  stays question / not a question (plus asker); kind is secondary, and "claim vs open" (leading
+  and challenge together, against qa and follow_up) is reported alongside it.
+- **LLM cost estimate:** 238 calls at about 770 input tokens each, roughly $0.09 for all 3
+  episodes with gpt-4.1-mini (about $0.03 an episode, or $30 for 1,000 episodes). Answers are
+  cached, so re-runs are free.
+
+## Exp 3: LLM labeler, gpt-4.1-mini, prompt v1 (26 Dec 2026)
+
+Yash ran `raven speakers eval-questions --labeler llm`: 238 calls, 187k input and 4.6k output
+tokens, about $0.08 (`bench/results/20261226-015854_questions_llm.md`). I re-scored offline
+from his answer cache, and the numbers match exactly.
+
+| labeler | P | R | F1 | F1 (confident gold) | kind acc | claim/open acc |
+|---|---|---|---|---|---|---|
+| rules (Exp 2) | 0.73 | 0.66 | 0.69 | 0.72 | 0.48 | 0.90 |
+| LLM, prompt v1 | 0.71 | 0.87 | 0.78 | 0.76 | 0.65 | 0.82 |
+| **LLM + long-turn guard** | **0.76** | **0.87** | **0.81** | **0.80** | 0.65 | 0.82 |
+
+By episode, F1 (rules → LLM → LLM + guard):
+- **5WOTYJKKits:** 0.59 → 0.68 → 0.70
+- **CoolKWgGMiE:** 0.72 → 0.88 → 0.93
+- **vPvnzWoK24Q:** 0.74 → 0.80 → 0.83
+
+**What I read from it**
+- **The pre-set gate (rules + 0.10 = 0.79) was missed by plain prompt v1** (0.78). Its gain is
+  almost all recall (0.66 → 0.87, against a ceiling of 0.89).
+- **It has one systematic error.** Most of its 45 false positives are the end of a long answer
+  (Nikesh's 60-100 s answers ending in "Right." or "...that's a different concept"), labelled
+  `follow_up` or `leading` because Nikhil talks next.
+- **The fix is a structural guard, not a prompt change** (Q5 in `speakers.questions`). A run
+  longer than 45 s counts as a question only if its ending reads like one by the text rules.
+  The 45 s is the existing 2e rule R6 (`MAX_QUESTION_SECONDS`), set before any gold existed.
+  The result is flat for any cap from 20 to 60 s (F1 0.81-0.82). With the cap chosen on two
+  episodes and tested on the third (leave-one-episode-out), F1 is 0.80.
+- **The guard was added after seeing these results,** so 0.81 is an optimistic estimate. It has
+  to be confirmed on the non-Nikhil shows before it counts.
+- **The model's confidence is useless:** a mean of 0.94 on true positives and 0.92 on false
+  positives, all at 0.8 or above. It is stored but not used for decisions.
+- **Some "false positives" look like gold errors:** "But how is that possible?" (Nikhil to
+  Rehman, 41:19), "You know someone?" (Nikhil to Escobari, 24:13), and the trailer's "What
+  would be the right way for them to regulate AI?". Gold is about 87% reliable on hard turns
+  (Yash's spot-check). Fixing it would move rules and LLM alike.
+- **The compilation (5WOTYJKKits) is the weak spot,** at 0.70. Clip cuts create hand-offs that
+  aren't conversation: one Nirupa clip "hands over" to 10 later guests. Ending exchanges and
+  candidates at chapter boundaries is the next lever, and it applies to any compilation.
+
+**Decision:** the LLM with the long-turn guard becomes the 2f labeler, and the text rules stay
+as the free fallback. It's re-checked on the first non-Nikhil shows before anything is built
+on its kinds.

@@ -5,7 +5,9 @@ Chunk    a group of consecutive segments that gets embedded and retrieved as one
 
 Every chunk remembers which segments it came from (first_segment..last_segment, inclusive).
 That is what keeps timestamps exact: a chunk's start is its first segment's start and its end
-is its last segment's end. Nothing is ever interpolated or guessed.
+is its last segment's end. Nothing is interpolated or guessed, with one exception: a caption
+line split at a ">>" speaker change, whose parts are timed by word share (raven.ingest.clean
+rule 5).
 """
 
 import json

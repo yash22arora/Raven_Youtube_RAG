@@ -22,7 +22,7 @@ flowchart TD
         DISC["ingest discover<br/>pages uploads past Shorts (&lt;180 s skipped)"]
         TR["ingest transcripts<br/>captions: manual EN > auto EN > manual HI > auto HI"]
         CHAP["chapters<br/>1. parsed from description  2. YouTube's own via yt-dlp<br/>(3. LLM topics: parked)"]
-        CLEAN["clean captions<br/>html, tags, fillers, whitespace"]
+        CLEAN["clean captions<br/>html, tags, fillers, whitespace<br/>split lines at >> speaker changes"]
         CHUNK["ingest chunk (auto)<br/>turns_v1 where diarized, else pause_v1<br/>also: time_window_v1, semantic_v1/v2"]
         TOPICS["topics per chunk<br/>chapters a chunk overlaps by >= 3 s"]
         CH --> DISC --> TR --> CLEAN --> CHUNK --> TOPICS
@@ -42,7 +42,7 @@ flowchart TD
         LLMNAME["LLM names from title / intro<br/>-> probable"]:::planned
         SPK["speakers on chunks<br/>people with >= 3 s inside the chunk<br/>(unnamed voices never shown as names)"]
         HOST["host per video<br/>channel's own person, else most hand-offs"]
-        QTURN["question turns (2f)<br/>per turn, by anyone: '?', openers, short->long"]:::next
+        QTURN["question turns (2f)<br/>hand-offs answered 3 s+ are candidates<br/>LLM labels question + kind from a tagged passage<br/>turns over 45 s need a question ending<br/>(rules = free fallback); asker = diarized speaker"]:::next
         ROLES["roles per voice (2g)<br/>channel_hosts registry, recurrence, behaviour"]:::planned
         EXCH["exchanges (time-anchored)<br/>question span, asker, answerers, kind"]
         TURNS["turns_v1 chunks<br/>speaker change ends a chunk; question + start of answer together;<br/>later parts carry hidden context 'Q (asker): ...'<br/>built on diarize, rebuilt on naming"]
@@ -86,7 +86,7 @@ flowchart TD
         AGENT["LangGraph agent"]:::planned
         T1["search(query, speaker?, topic?, channel?, date?)<br/>BM25 + dense + hybrid, benchmarked"]:::planned
         T2["get_exchange(video, t)<br/>the question / answer around a moment"]:::planned
-        T3["get_context(video, start, end)<br/>speaker-labelled transcript window"]:::planned
+        T3["get_context(video, start, end)<br/>render_passage: [Name] lines, cross-talk inline,<br/>header with main speaker + shares (built)"]:::planned
         T4["get_turns(video, speaker)"]:::planned
         Q --> AGENT
         AGENT --> T1 & T2 & T3 & T4

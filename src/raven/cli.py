@@ -550,6 +550,53 @@ def speakers_exchanges(
                 typer.echo("  (no exchanges)")
 
 
+@speakers_app.command("eval-questions")
+def speakers_eval_questions(
+    labeler: Annotated[str, typer.Option(help="rules (free) or llm (OpenAI, cached)")] = "rules",
+    model: Annotated[str | None, typer.Option(help="LLM model (default: question_model)")] = None,
+    references: Annotated[Path, typer.Option(help="Folder of human reference JSON files")] = Path(
+        "bench/diarization"
+    ),
+    transcripts: Annotated[
+        Path, typer.Option(help="Folder of exported transcripts (ingest export-transcripts)")
+    ] = Path("data/raw"),
+    cache: Annotated[Path, typer.Option(help="LLM answer cache (JSON lines)")] = Path(
+        "data/cache/question_labels.jsonl"
+    ),
+) -> None:
+    """Score question-turn labelling (step 2f) against the annotated episodes. No database."""
+    from datetime import datetime
+
+    from raven.bench.question_turns import evaluate_question_turns, render_markdown
+    from raven.llm import FileCachedJSON, OpenAIJSON, cost_usd
+
+    if labeler not in ("rules", "llm"):
+        raise typer.BadParameter("labeler must be 'rules' or 'llm'")
+    paths = sorted(references.glob("*.json"))
+    if not paths:
+        raise typer.BadParameter(f"no reference JSON files in {references}")
+    llm = None
+    if labeler == "llm":
+        if not get_settings().openai_api_key:
+            raise typer.BadParameter("OPENAI_API_KEY is not set")
+        llm = FileCachedJSON(OpenAIJSON(model), cache)
+    ev = evaluate_question_turns(paths, transcripts, labeler, llm)
+    cost_line = ""
+    if llm is not None:
+        cost = cost_usd(llm.model, llm.usage)
+        cost_line = (
+            f"model {llm.model}: {llm.misses} calls, {llm.hits} from cache, "
+            f"{llm.usage.input_tokens} in / {llm.usage.output_tokens} out tokens"
+            + (f", about ${cost:.3f}" if cost is not None else "")
+        )
+    report = render_markdown(ev, cost_line)
+    typer.echo(report)
+    out = Path("bench/results") / f"{datetime.now():%Y%m%d-%H%M%S}_questions_{labeler}.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(report, encoding="utf-8")
+    typer.echo(f"report: {out}")
+
+
 @speakers_app.command("profiles")
 def speakers_profiles() -> None:
     """Check voice profiles: how alike each person's samples are, and who sounds closest."""

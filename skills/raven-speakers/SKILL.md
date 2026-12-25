@@ -50,6 +50,8 @@ voice profile, re-tags the chunks, rebuilds the video's exchanges and re-chunks 
 ```bash
 uv run raven speakers exchanges --show            # [--video VIDEO_ID ...] rebuild who asked / who answered
 uv run raven speakers profiles                    # is each voice profile consistent? who sounds closest?
+uv run raven speakers eval-questions               # 2f: question turns vs gold, rules (free)
+uv run raven speakers eval-questions --labeler llm # same with the LLM labeler (cached in data/cache/)
 uv run raven speakers rebuild-profiles            # recompute all profiles (run once after this rule changed)
 ```
 
@@ -106,3 +108,10 @@ after a rule change. Retrieval prefers `turns_v1` for diarized videos and `pause
 More: `references/benchmark.md` (reference format, metrics), `references/attribution.md` (states,
 tables, voice profiles), `references/troubleshooting.md`,
 `docs/guides/phase-2.md`.
+
+## Passing transcript to an LLM
+
+Use `raven.speakers.passages.render_passage(segments, labels)`, never a speaker-free blob: one
+`[Name] ...` line per speaker run, short cross-talk inline as `(Name: Right.)` with its words
+kept, `[unknown]` for unlabelled speech, and a header with the main speaker and everyone's share.
+

@@ -74,6 +74,7 @@ uv run raven speakers name --from-reference bench/diarization/VIDEO_ID.json   # 
 uv run raven bench diarization                  # DER / coverage / purity vs the human references
 uv run raven speakers exchanges --show          # who asked what, who answered (rebuilds them)
 uv run raven speakers profiles                  # voice profile consistency
+uv run raven speakers eval-questions --labeler llm   # question turns vs the annotated episodes (2f)
 uv run raven speakers rebuild-profiles          # recompute profiles (narrators get none)
 uv run raven ingest chunk                       # auto: turns_v1 where diarized, else pause_v1 (diarize/name build turns_v1 themselves)
 ```

@@ -7,6 +7,9 @@ File format (written by the annotation tool, one file per episode in bench/diari
      "turns": [{"id": "...", "start": 6.247, "end": 29.522, "label": "Nikhil Kamath"}, ...]}
 
 Only `video_id` and `turns` (start, end, label) are required; the rest is kept out of the way.
+Turns that ask the next speaker something also carry `"question": true`, `"question_kind"`
+(qa / follow_up / leading / challenge) and, when unsure, `"question_confidence": "low"`: the gold
+labels for step 2f (asker accuracy). The annotation tool keeps keys it doesn't know.
 `label` is the person's real name here, not a SPEAKER_xx label.
 """
 

@@ -28,6 +28,8 @@ uv run raven ingest stats                              # 6. check counts per cha
 - Keep batches small (`--limit 10`); YouTube flagged this IP before.
 - `ingest chunk` for a semantic chunker costs OpenAI embeddings (cached in `embedding_cache`);
   pause/time-window chunkers are free. Use `--rechunk` only to replace existing chunks.
+- Cleaning splits caption lines at `>>` speaker changes (auto captions). After a cleaning change,
+  re-chunk (`ingest chunk --rechunk`, plus `--chunker pause_v1 --rechunk` for the benchmark).
 - Chunkers: `time_window_v1`, `pause_v1` (default without diarization), `semantic_v1`,
   `semantic_v2`, `turns_v1` (default for diarized videos; Exp 3). `--chunker auto` (the default)
   picks per video; diarizing a video creates its `turns_v1` chunks on its own.

@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     youtube_api_key: str = ""
     openai_api_key: str = ""
     embedding_model: str = "text-embedding-3-small"
+    # Phase 2f: the small model that labels question turns (raven.speakers.questions)
+    question_model: str = "gpt-4.1-mini"
 
     # Phase 2: Hugging Face token for the pyannote models (optional until you diarize)
     hf_token: str = ""

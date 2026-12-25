@@ -40,6 +40,9 @@
       "end": 142.996,
       "id": "e85bbdcc-5b2c-4d29-895e-17b1b56e3c62",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_confidence": "low",
+      "question_kind": "qa",
       "start": 131.866
     },
     {
@@ -52,6 +55,8 @@
       "end": 195.409,
       "id": "e4a40bb7-aaca-462c-9fd2-c8733cc0d81a",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_kind": "follow_up",
       "start": 193.382
     },
     {
@@ -64,6 +69,9 @@
       "end": 211.419,
       "id": "5131b1ea-45fa-44d7-8ede-159004bb6831",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_confidence": "low",
+      "question_kind": "follow_up",
       "start": 210.336
     },
     {
@@ -76,6 +84,8 @@
       "end": 296.996,
       "id": "6b478a1b-b845-4d6a-b263-5bcd15cbdcf9",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_kind": "follow_up",
       "start": 294.395
     },
     {
@@ -94,6 +104,9 @@
       "end": 378.139,
       "id": "4e99a98d-4ac2-4ae7-96ae-be152e127c86",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_kind": "leading",
+      "question_reviewed": true,
       "start": 357.703
     },
     {
@@ -118,6 +131,8 @@
       "end": 589.695,
       "id": "a1606e36-9526-4a22-a2da-378ec4da0228",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_kind": "qa",
       "start": 576.773
     },
     {
@@ -142,6 +157,9 @@
       "end": 774.395,
       "id": "daa7b103-0a9f-44d3-a306-c2bc7c45eb46",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_confidence": "low",
+      "question_kind": "follow_up",
       "start": 772.982
     },
     {
@@ -172,6 +190,9 @@
       "end": 881.69,
       "id": "cca65999-3ae8-4837-a670-865e83a1b848",
       "label": "Dario Amodei",
+      "question": true,
+      "question_kind": "follow_up",
+      "question_reviewed": true,
       "start": 877.036
     },
     {
@@ -184,6 +205,9 @@
       "end": 917.031,
       "id": "71784813-4f03-436f-9598-94ef9911bb39",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_confidence": "low",
+      "question_kind": "qa",
       "start": 915.245
     },
     {
@@ -202,6 +226,8 @@
       "end": 1040.328,
       "id": "404b8b22-92a7-41bf-8290-353013db7009",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_kind": "qa",
       "start": 1024.848
     },
     {
@@ -214,6 +240,9 @@
       "end": 1112.887,
       "id": "f26439d3-0ccc-4f15-9c48-021baf2ba3b2",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_confidence": "low",
+      "question_kind": "follow_up",
       "start": 1111.296
     },
     {
@@ -226,18 +255,24 @@
       "end": 1207.227,
       "id": "3b61241e-2d02-4625-9fbb-f9c76ad316b7",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_kind": "qa",
       "start": 1202.294
     },
     {
       "end": 1225.301,
       "id": "64f6d1a5-7f6b-474f-a4c3-a2c30ca11109",
       "label": "Nandan Nilekani",
+      "question_note": "Yash: rhetorical \"no?\"; Nikhil's next line is a separate question",
+      "question_reviewed": true,
       "start": 1207.704
     },
     {
       "end": 1240.505,
       "id": "5dde42d8-cdaa-4453-97fb-678402e7d853",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_kind": "qa",
       "start": 1226.553
     },
     {
@@ -250,6 +285,8 @@
       "end": 1285.879,
       "id": "ef87c569-24ed-4fd0-85f1-2f83f4bd73af",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_kind": "qa",
       "start": 1256.365
     },
     {
@@ -262,6 +299,8 @@
       "end": 1332.362,
       "id": "107b0508-be37-4530-8ad3-9ca025cedd89",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_kind": "qa",
       "start": 1325.559
     },
     {
@@ -280,6 +319,9 @@
       "end": 1352.207,
       "id": "6ca0bf5c-99d8-4ff3-a902-777b8c874cec",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_confidence": "low",
+      "question_kind": "qa",
       "start": 1350.674
     },
     {
@@ -292,6 +334,9 @@
       "end": 1383.508,
       "id": "28b7a8d2-caf9-4780-9156-af570b8f382c",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_confidence": "low",
+      "question_kind": "qa",
       "start": 1376.683
     },
     {
@@ -316,6 +361,8 @@
       "end": 1774.475,
       "id": "84e81dbd-0e94-436e-9916-f1740aa0e554",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_kind": "qa",
       "start": 1747.446
     },
     {
@@ -328,6 +375,8 @@
       "end": 1874.219,
       "id": "0974735a-5f14-4e43-9704-6355a86ceb1c",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_kind": "qa",
       "start": 1869.562
     },
     {
@@ -340,6 +389,9 @@
       "end": 1996.402,
       "id": "18b94b26-ac63-4d50-a338-3a5415bfbd06",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_kind": "leading",
+      "question_reviewed": true,
       "start": 1980.24
     },
     {
@@ -352,6 +404,8 @@
       "end": 2063.656,
       "id": "26e101cf-ab92-405a-a50f-fc68a925952e",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_kind": "follow_up",
       "start": 2062.18
     },
     {
@@ -376,6 +430,8 @@
       "end": 2211.774,
       "id": "42e7a986-b16b-4580-ab3d-3e95fe317d73",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_kind": "qa",
       "start": 2181.428
     },
     {
@@ -388,6 +444,8 @@
       "end": 2290.229,
       "id": "4baf2471-f7bb-4d4a-aee5-58416c85e1c9",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_kind": "follow_up",
       "start": 2282.582
     },
     {
@@ -400,6 +458,8 @@
       "end": 2448.06,
       "id": "de047cc1-843e-425a-96bc-11c433560c6a",
       "label": "Nikhil Kamath",
+      "question_note": "Yash: confirmed; captions say \"you will\" for \"Yuval\"; clip cuts to a new chapter after \"Good news\"",
+      "question_reviewed": true,
       "start": 2435.331
     },
     {
@@ -424,6 +484,9 @@
       "end": 2515.883,
       "id": "1d87ef64-c31e-4107-8779-f1397fbfe964",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_confidence": "low",
+      "question_kind": "challenge",
       "start": 2508.922
     },
     {
@@ -442,6 +505,9 @@
       "end": 2558.243,
       "id": "6852fb31-74ae-4398-85fd-4efde7662080",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_confidence": "low",
+      "question_kind": "challenge",
       "start": 2554.623
     },
     {
@@ -460,13 +526,16 @@
       "end": 2600.158,
       "id": "90c6a527-1ef1-463b-85a8-f56e396df5bc",
       "label": "Nikhil Kamath",
+      "question": true,
+      "question_confidence": "low",
+      "question_kind": "challenge",
       "start": 2580.307
     },
     {
-      "id": "f8ec11d9-a7c7-4f1f-96e2-26c110e99eb9",
-      "start": 2600.525,
       "end": 2624.241,
-      "label": "A R Rehman"
+      "id": "f8ec11d9-a7c7-4f1f-96e2-26c110e99eb9",
+      "label": "A R Rehman",
+      "start": 2600.525
     }
   ]
 }

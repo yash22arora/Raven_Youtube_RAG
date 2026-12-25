@@ -3,7 +3,7 @@
 **Keep this file current.** Update it at the end of every working session and whenever a step
 is finished, added or re-ordered (see `CLAUDE.md`). Newest state first; delete what's done.
 
-_Last updated: 25 Dec 2026 (evening)._
+_Last updated: 26 Dec 2026._
 
 ## Where things stand
 
@@ -26,12 +26,20 @@ _Done 25 Dec:_ Exp 3 (`turns_v1` beats `pause_v1` on podcasts; pipeline speaker 
 defaults to `auto` (turns_v1 where diarized, else pause_v1); diarizing creates turns_v1 chunks;
 `chunking.preferred.preferred_chunks_query()` is what retrieval will read (Phase 3).
 
-1. **Agent, step 2f:** question turns decided per turn by anyone (caption `?`, openers incl.
-   Hinglish, short -> long), role-agnostic exchanges (asker = who spoke the question), kinds
-   `qa / follow_up / leading`; metrics: asker accuracy, leading-question recall. First: agent
-   pre-marks `"question": true` in the 3 reference JSONs (`bench/diarization/*.json`) and Yash
-   reviews. Why: Exp 3's guest-asks-host questions become 4 s question-only chunks in
-   `turns_v1`. Rules: `docs/PLAN.md`, "Attribution principles".
+1. **Step 2f, in progress.** Gold labels are done and Yash's spot-check is applied (124
+   questions). Captions are split at `>>`. `speakers.questions` finds candidate hand-offs and
+   labels them with rules or an LLM; `raven speakers eval-questions` scores them. Rules
+   baseline: F1 0.69; the candidate step caps recall at 0.89.
+   - **Done 26 Dec, Exp 3:** LLM F1 0.78, missing the 0.79 gate; with the long-turn guard
+     (Q5) F1 0.81 (0.80 leave-one-out), against 0.69 for rules. Adopted, to be re-checked on
+     non-Nikhil shows. About $0.08 for 3 episodes.
+   - **Yash:** re-chunk after the `>>` split: `uv run raven ingest chunk --rechunk`, then
+     `uv run raven ingest chunk --chunker pause_v1 --rechunk`.
+   - **Agent, next:** end exchanges and candidates at chapter boundaries in compilations (the
+     compilation scores 0.70). Then exchanges that don't assume who asks (asker = whoever spoke the question;
+     answer = until the next question), built on the labels. `turns_v1` binds any asker's
+     question to its answer. Store the labels (a migration). Score asker accuracy on pyannote's
+     turns end to end.
 2. **Agent, automatic naming v1** (`docs/PLAN.md` step 2f+): voice match + name from the
    title / description / intro, unknown when unsure, measured leave-one-out on the 3 episodes.
 3. **Yash:** 2-3 non-Nikhil shows of different formats (co-hosted podcast, panel, third-party
@@ -51,6 +59,8 @@ defaults to `auto` (turns_v1 where diarized, else pause_v1); diarizing creates t
 - Down-weight narrator chunks in retrieval? Exp 3: the 18-49 s intro wins for any question
   naming the guest. Revisit with speaker filters in Phase 3.
 - Voice-match threshold: 0.7-0.75 from one repeat speaker; re-check with more.
+- Caption lines that span two speakers: the `>>` split is done (26 Dec). Left: manual captions
+  with no markers, and word timings from YouTube's json3 auto captions for exact splits.
 - UI (Phase 3/6): speaker-check modal with a 5-10 s clip for flagged voices; spec in
   `docs/PLAN.md`, "UI notes".
 - Parked: LLM topics for videos without chapters; LLM name guesses; faces (2h); sponsor removal.

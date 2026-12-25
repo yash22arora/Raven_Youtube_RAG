@@ -28,7 +28,7 @@ Rules (the tests check each one):
 """
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
 from raven.speakers.turns import Turn
@@ -71,14 +71,24 @@ def _segments(turns: Iterable[Turn]) -> list[Turn | None]:
 
 
 def speaker_runs(
-    turns: Iterable[Turn], interjection: float = INTERJECTION_SECONDS
+    turns: Iterable[Turn],
+    interjection: float = INTERJECTION_SECONDS,
+    keep_short: Callable[[Turn], bool] | None = None,
 ) -> list[Run | None]:
-    """Runs of one speaker (R2-R3); None marks a role voice between runs (R1)."""
+    """Runs of one speaker (R2-R3); None marks a role voice between runs (R1).
+
+    `keep_short(turn)`: True keeps a short turn that R2 would absorb, e.g. "Why?" read from the
+    captions (raven.speakers.questions); without it R2 goes by time alone.
+    """
     items = _segments(turns)
     # R2: drop short turns sandwiched between two turns of one other speaker.
     kept: list[Turn | None] = []
     for i, t in enumerate(items):
-        if t is not None and t.end - t.start <= interjection:
+        if (
+            t is not None
+            and t.end - t.start <= interjection
+            and not (keep_short is not None and keep_short(t))
+        ):
             prev = kept[-1] if kept else None
             nxt = items[i + 1] if i + 1 < len(items) else None
             if prev is not None and nxt is not None and prev.label == nxt.label != t.label:
