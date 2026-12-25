@@ -81,3 +81,49 @@ coverage@800 by question type: number 0.95 (`pause_v1`) against 0.89 (`time_wind
 - 31 questions from one corpus of finance creators.
 - The v2 labels were fixed after seeing results. I took the top 2 results from every chunker equally, so the fix shouldn't favour one chunker.
 - Chunks that ranked 3rd to 5th were never checked, so a few answers may still be missing from the labels.
+
+## Exp 3: `turns_v1` vs `pause_v1` on podcasts (25 Dec 2026, podcast set v1)
+
+**Setup:** 27 podcast questions over the 3 human-annotated episodes (`bench/podcast_questions.jsonl`): 8 `qa`, 7 `number`, 6 `attribution`, 3 `fact`, 2 `explanation`, 1 `opinion`. Gold ranges were checked against the captions and the reference speaker turns. The set includes cases where the roles are reversed (a guest asks Nikhil a question), where the host's own claim is the answer, and where the asker's framing is wrong (Kumar Birla corrects "three or four times" to twice). Retrieval runs over all 29 videos, so the finance monologues and the 3-hour Nikhil episode `hBvInWQWpZ0` act as distractors. k = 5, budget 800 tokens. 1,786 new embeddings were paid for. Report: `bench/results/20261225-205805_chunkers.md`.
+
+| chunker | hit@5 | MRR | recall@5 | MAP@5 | coverage@5 | tokens@5 | coverage@800 | chunks/answer |
+|---|---|---|---|---|---|---|---|---|
+| pause_v1 | 0.815 | 0.675 | 0.642 | 0.486 | 0.672 | 1111 | 0.562 | 1.85 |
+| turns_v1 | **0.926** | **0.696** | **0.738** | **0.529** | **0.715** | **815** | **0.630** | 1.89 |
+
+Paired bootstrap of `turns_v1` minus `pause_v1` (10,000 resamples, 95% interval):
+
+| metric | diff | interval | wins / losses |
+|---|---|---|---|
+| hit@5 | +0.111 | [0.00, +0.26] | 3 / 0 |
+| recall@5 | +0.096 | [-0.02, +0.23] | 6 / 4 |
+| coverage@800 | +0.068 | [-0.07, +0.22] | 11 / 8 |
+| MAP@5 | +0.043 | [-0.07, +0.17] | 9 / 7 |
+
+By type, recall@5 (`pause_v1` → `turns_v1`): `qa` 0.33 → 0.47 (hit 0.63 → 0.88), `attribution` 0.83 → 0.92, `number` 0.64 → 0.71.
+
+**Speaker purity** (computed by hand from the reference turns; not yet in the benchmark). For each `attribution` question, this is the share of the first relevant chunk's seconds that the named person actually spoke:
+
+| question | named | pause_v1 | turns_v1 |
+|---|---|---|---|
+| Musk on AI values | Elon Musk | 0.81 | 0.81 |
+| Nikhil's own Claude use | Nikhil Kamath | 0.87 | 0.90 |
+| Why Badshah isn't dating | Badshah | 0.26 | 0.71 |
+| Ranbir on meeting Alia | Ranbir Kapoor | 0.93 | 0.93 |
+| Nikhil on Zerodha's interface | Nikhil Kamath | 0.38 | 0.52 |
+| Nikhil's $5 trillion argument | Nikhil Kamath | 0.21 | 1.00 |
+| **mean** | | **0.58** | **0.81** |
+
+**What I read from it**
+- **`turns_v1` is better on every metric while returning 27% fewer tokens**, but with 27 questions only hit@5 approaches significance (its interval touches zero), so the overall result is a direction, not proof. `turns_v1` never misses a question that `pause_v1` gets: it gains 3 (Banga's machine-written code, Rehman's reply to Nikhil, Nikhil's answer to Ranbir) and loses none.
+- **Purity is the bigger win for credibility.** With `pause_v1`, the chunk retrieved for "Nikhil's $5 trillion argument" is 79% Nikesh speaking, and the one for Badshah is 74% other people. Quoting from those chunks risks crediting words to the wrong person. `turns_v1` raises the mean purity from 0.58 to 0.81. Time-overlap metrics can't see this, so purity has to become a benchmark metric.
+- **Reversed roles break `turns_v1`'s question binding.** When Badshah or Ranbir asks Nikhil something, `turns_v1` makes a 4-second chunk out of the question alone (535–539 s, 1892–1896 s). The answer goes into a separate chunk, because only the host's questions are bound to the answer that follows. The tiny question chunks then rank first because they read like the query (the Ranbir one ranks top for both questions about it). This is the exact case step 2f fixes: decide per turn whether something is a question, whoever asks it.
+- **Questions that name a person get pulled to the narrator's intro.** In both misses, both chunkers' top result is the 18–49 s intro, because it is the chunk that names "Nikesh Arora". The episode's later answers (acquisitions at 3169 s, the long/short bet at 4837 s) lose to the intro and to finance distractors, and the long/short answer isn't even in the top 50. A speaker filter (search Nikesh's turns, then rank on the rest of the query) should fix this; that's Phase 3. Narrator chunks should probably be down-weighted too.
+- **`qa` coverage@800 is low for both (0.36–0.38).** Gold covers the question and a long answer, and 800 tokens across 5 mixed results isn't enough. That's a job for `get_exchange` (expand a hit to its whole exchange) in Phase 3, not for the chunker.
+
+**Decision (Yash, 25 Dec):** `turns_v1` wherever a video has speaker turns, falling back to `pause_v1` for videos without them. Re-check once 2f fixes the role-reversal case and purity is a benchmark metric.
+
+**Caveats**
+- 27 questions over 3 episodes, all from Nikhil Kamath's channels; I wrote them before seeing any results.
+- Purity is computed on the first relevant chunk only, from the human reference turns rather than pyannote's.
+- Gold ranges come from the caption line starts, so edges are approximate to about ±2 s; the 3 s minimum overlap absorbs most of that.

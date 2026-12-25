@@ -8,14 +8,8 @@ _Last updated: 25 Dec 2026._
 ## Where things stand
 
 - **Branch:** `milestones/phase-2-speaker-diarization` (from `main` after PR #1 merged Phase 1).
-  Latest commit `de63650` (MP3 audio, 3 annotated episodes, Exp 2). Not pushed.
-- **Uncommitted, host fix verified by Yash 25 Dec:** Phase 2e (time-anchored `exchanges`, migration
-  `0006`, `turns_v1` chunker with hidden question context, narrator-free voice profiles,
-  `speakers exchanges / profiles / rebuild-profiles`), the host-detection fix (channel's own
-  person, else most hand-offs), Exp 3, the attribution principles in `docs/PLAN.md`, this file,
-  `docs/ARCHITECTURE.md`, and the podcast golden questions (`bench/podcast_questions.jsonl`,
-  question types `attribution` / `qa`). Proposed commit message: "Phase 2e: time-anchored exchanges,
-  turns_v1 chunker, host detection, attribution principles, architecture + next-steps docs".
+  Latest commit `a9d4f01` (Phase 2e: exchanges, `turns_v1`, host detection, attribution
+  principles, podcast golden questions, ARCHITECTURE + NEXT docs). Not pushed.
 - **Data on Yash's Mac** (Postgres in Docker, `raven-db`, port 5433): ~29 videos with
   transcripts (Akshat Shrivastava, Ticker Symbol: YOU, Nikhil Kamath + Clips), 3 diarized and
   human-annotated podcast episodes (`bench/diarization/`, transcripts exported to `data/raw`),
@@ -27,33 +21,32 @@ _Last updated: 25 Dec 2026._
 
 ## Do next (in order)
 
-1. **Yash:** commit 2e (host fix verified 25 Dec: every vPvnzWoK24Q exchange reads
-   `Nikhil Kamath -> Nikesh Arora`; 87 exchanges vs 63 in the reference, the excess is
-   sub-second "questions" next to `SPEAKER_01` and edge overlaps, which 2f fixes).
-2. **Yash:** run the podcast benchmark (questions written 25 Dec, 27 in
-   `bench/podcast_questions.jsonl`, types `attribution` and `qa` added):
-   `uv run raven bench chunkers --questions bench/podcast_questions.jsonl --chunker pause_v1 --chunker turns_v1`.
-   **Agent:** log it as Exp 3 in `docs/experiments/chunking.md`; read the by-type table
-   (`qa` is where `turns_v1` should win; `attribution` on host lines is the hard case).
-3. **Agent:** add a speaker-purity score to the chunker benchmark (share of a retrieved chunk's
-   seconds spoken by the person the question names), so `attribution` is measured, not only
-   time overlap.
-4. **Agent, step 2f:** question turns decided per turn by anyone (caption `?`, openers incl.
+1. **Done 25 Dec: Exp 3** (`docs/experiments/chunking.md`): `turns_v1` beats `pause_v1` on podcasts
+   (hit@5 0.93 vs 0.81, recall@5 0.74 vs 0.64, 27% fewer tokens; speaker purity 0.81 vs 0.58).
+   **Decided:** `turns_v1` wherever a video has speaker turns, else `pause_v1` (agent: make
+   this the default chunker choice in `ingest chunk`).
+2. **Agent:** add speaker purity to the chunker benchmark (share of a retrieved chunk's seconds
+   spoken by the person the question names; needs a `speaker` field on questions), so
+   `attribution` is measured, not only time overlap. Exp 3 computed it by hand.
+3. **Agent, step 2f:** question turns decided per turn by anyone (caption `?`, openers incl.
    Hinglish, short -> long), role-agnostic exchanges (asker = who spoke the question), kinds
    `qa / follow_up / leading`; reference JSON gets `"question": true` on asking turns; metrics:
-   asker accuracy, leading-question recall. Rules: `docs/PLAN.md`, "Attribution principles".
-5. **Yash:** pick and annotate 2-3 non-Nikhil shows of different formats (co-hosted podcast,
+   asker accuracy, leading-question recall. Exp 3 shows why: guest-asks-host questions become
+   4 s question-only chunks in `turns_v1`. Rules: `docs/PLAN.md`, "Attribution principles".
+4. **Yash:** pick and annotate 2-3 non-Nikhil shows of different formats (co-hosted podcast,
    panel, third-party clips channel, guest who repeats across shows). Needed before 2g.
-6. **Agent, step 2g:** roles per voice: `channel_hosts` registry matched by voice profile,
+5. **Agent, step 2g:** roles per voice: `channel_hosts` registry matched by voice profile,
    recurrence across a channel's episodes, behaviour; per-format weights in config; metric:
    role accuracy. Then voice matching for new episodes (threshold ~0.7-0.75, re-check it).
-7. **Then Phase 3:** LangGraph retrieval agent with `search / get_exchange / get_context /
+6. **Then Phase 3:** LangGraph retrieval agent with `search / get_exchange / get_context /
    get_turns`, BM25 vs dense vs hybrid benchmarked, speaker + topic filters.
 
 ## Open decisions
 
 - Split exchanges at chapter boundaries in compilations (Stitch'd)? Check on real `--show`
   output first.
+- Down-weight narrator chunks in retrieval? Exp 3: the 18-49 s intro wins for any question
+  naming the guest. Revisit with speaker filters in Phase 3.
 - Voice-match threshold: 0.7-0.75 from one repeat speaker; re-check with more.
 - Parked: LLM topics for videos without chapters; LLM name guesses; faces (2h); sponsor removal.
 
