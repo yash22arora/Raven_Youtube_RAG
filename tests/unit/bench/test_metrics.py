@@ -110,3 +110,42 @@ def test_aggregate_is_the_mean_of_each_metric():
     assert agg["hit_at_k"] == pytest.approx(0.5)
     assert agg["mrr"] == pytest.approx(0.5)
     assert agg["questions"] == 2
+
+
+# --- speaker purity -----------------------------------------------------------------------
+
+
+def _rc(start, end, video="v"):
+    from raven.bench.metrics import RankedChunk
+
+    return RankedChunk(chunk_id=1, video_id=video, start=start, end=end, tokens=10)
+
+
+def test_purity_is_the_named_speakers_share_of_spoken_seconds():
+    from raven.bench.metrics import speaker_purity
+
+    turns = {"v": [(0.0, 30.0, "Nikhil"), (30.0, 40.0, "Nikesh")]}
+    assert speaker_purity([_rc(20.0, 40.0)], turns, "Nikesh") == 0.5
+
+
+def test_purity_ignores_silence_and_pools_seconds_across_chunks():
+    from raven.bench.metrics import speaker_purity
+
+    turns = {"v": [(0.0, 10.0, "A"), (20.0, 30.0, "B")]}  # 10-20 s is silence
+    # chunk 1: 10 s of A; chunk 2: 5 s of A + 10 s of B -> A = 15 / 25
+    assert speaker_purity([_rc(0.0, 20.0), _rc(5.0, 30.0)], turns, "A") == 15 / 25
+
+
+def test_purity_is_none_without_chunks_or_turns():
+    from raven.bench.metrics import speaker_purity
+
+    assert speaker_purity([], {"v": [(0.0, 5.0, "A")]}, "A") is None
+    assert speaker_purity([_rc(0.0, 5.0, video="other")], {"v": [(0.0, 5.0, "A")]}, "A") is None
+
+
+def test_purity_counts_overlapping_speech_once_per_speaker():
+    from raven.bench.metrics import speaker_purity
+
+    # both talk over 5-10 s: A has 10 s, B has 5 s of the 15 spoken speaker-seconds
+    turns = {"v": [(0.0, 10.0, "A"), (5.0, 10.0, "B")]}
+    assert speaker_purity([_rc(0.0, 10.0)], turns, "A") == 10 / 15

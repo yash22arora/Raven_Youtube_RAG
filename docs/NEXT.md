@@ -3,7 +3,7 @@
 **Keep this file current.** Update it at the end of every working session and whenever a step
 is finished, added or re-ordered (see `CLAUDE.md`). Newest state first; delete what's done.
 
-_Last updated: 25 Dec 2026._
+_Last updated: 25 Dec 2026 (evening)._
 
 ## Where things stand
 
@@ -21,25 +21,28 @@ _Last updated: 25 Dec 2026._
 
 ## Do next (in order)
 
-1. **Done 25 Dec: Exp 3** (`docs/experiments/chunking.md`): `turns_v1` beats `pause_v1` on podcasts
-   (hit@5 0.93 vs 0.81, recall@5 0.74 vs 0.64, 27% fewer tokens; speaker purity 0.81 vs 0.58).
-   **Decided:** `turns_v1` wherever a video has speaker turns, else `pause_v1` (agent: make
-   this the default chunker choice in `ingest chunk`).
-2. **Agent:** add speaker purity to the chunker benchmark (share of a retrieved chunk's seconds
-   spoken by the person the question names; needs a `speaker` field on questions), so
-   `attribution` is measured, not only time overlap. Exp 3 computed it by hand.
-3. **Agent, step 2f:** question turns decided per turn by anyone (caption `?`, openers incl.
+_Done 25 Dec:_ Exp 3 (`turns_v1` beats `pause_v1` on podcasts; pipeline speaker purity 0.852 vs
+0.761); speaker purity in `bench chunkers` (`speaker` on 19 podcast questions); `ingest chunk`
+defaults to `auto` (turns_v1 where diarized, else pause_v1); diarizing creates turns_v1 chunks;
+`chunking.preferred.preferred_chunks_query()` is what retrieval will read (Phase 3).
+
+1. **Agent, step 2f:** question turns decided per turn by anyone (caption `?`, openers incl.
    Hinglish, short -> long), role-agnostic exchanges (asker = who spoke the question), kinds
-   `qa / follow_up / leading`; reference JSON gets `"question": true` on asking turns; metrics:
-   asker accuracy, leading-question recall. Exp 3 shows why: guest-asks-host questions become
-   4 s question-only chunks in `turns_v1`. Rules: `docs/PLAN.md`, "Attribution principles".
-4. **Yash:** pick and annotate 2-3 non-Nikhil shows of different formats (co-hosted podcast,
-   panel, third-party clips channel, guest who repeats across shows). Needed before 2g.
-5. **Agent, step 2g:** roles per voice: `channel_hosts` registry matched by voice profile,
+   `qa / follow_up / leading`; metrics: asker accuracy, leading-question recall. First: agent
+   pre-marks `"question": true` in the 3 reference JSONs (`bench/diarization/*.json`) and Yash
+   reviews. Why: Exp 3's guest-asks-host questions become 4 s question-only chunks in
+   `turns_v1`. Rules: `docs/PLAN.md`, "Attribution principles".
+2. **Agent, automatic naming v1** (`docs/PLAN.md` step 2f+): voice match + name from the
+   title / description / intro, unknown when unsure, measured leave-one-out on the 3 episodes.
+3. **Yash:** 2-3 non-Nikhil shows of different formats (co-hosted podcast, panel, third-party
+   clips channel, guest who repeats across shows): run auto-naming, then correct its labels
+   rather than labelling from scratch. Needed before 2g.
+4. **Agent, step 2g:** roles per voice: `channel_hosts` registry matched by voice profile,
    recurrence across a channel's episodes, behaviour; per-format weights in config; metric:
-   role accuracy. Then voice matching for new episodes (threshold ~0.7-0.75, re-check it).
-6. **Then Phase 3:** LangGraph retrieval agent with `search / get_exchange / get_context /
-   get_turns`, BM25 vs dense vs hybrid benchmarked, speaker + topic filters.
+   role accuracy.
+5. **Then Phase 3:** LangGraph retrieval agent with `search / get_exchange / get_context /
+   get_turns`, BM25 vs dense vs hybrid benchmarked, speaker + topic filters, minimal UI
+   (incl. the speaker-check modal).
 
 ## Open decisions
 
@@ -48,6 +51,8 @@ _Last updated: 25 Dec 2026._
 - Down-weight narrator chunks in retrieval? Exp 3: the 18-49 s intro wins for any question
   naming the guest. Revisit with speaker filters in Phase 3.
 - Voice-match threshold: 0.7-0.75 from one repeat speaker; re-check with more.
+- UI (Phase 3/6): speaker-check modal with a 5-10 s clip for flagged voices; spec in
+  `docs/PLAN.md`, "UI notes".
 - Parked: LLM topics for videos without chapters; LLM name guesses; faces (2h); sponsor removal.
 
 ## How to work here

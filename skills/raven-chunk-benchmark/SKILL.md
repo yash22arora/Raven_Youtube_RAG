@@ -8,6 +8,9 @@ description: Run and interpret Raven's chunking benchmark (golden time-range que
 ## Steps
 
 1. Make sure every chunker to compare has chunks: `uv run raven ingest chunk --chunker NAME`.
+   Podcast set: `bench/podcast_questions.jsonl`. Questions with a `speaker` also get
+   **speaker purity** (share of the speech in the relevant top-k chunks spoken by that person,
+   from the named diarization turns); it shows as the last column of the main table.
 2. Run: `scripts/run.sh` (= `uv run raven bench chunkers`; options pass through, e.g.
    `--chunker pause_v1 --chunker turns_v1 --k 5 --budget 800`).
    A chunk with a `context` (`turns_v1`) is embedded as `context + blank line + text`; `text`

@@ -39,6 +39,7 @@ Re-planned 19 Dec 2026 around `docs/ideas/conversation_aware_RAG.md`: answers at
 | 2d | **Chunks with speakers** | `transcript_chunks.speakers` (names, GIN-indexed) next to `topics`. |
 | 2e | **Conversation structure + 4th chunker `turns_v1`** | `exchanges` table derived from merged speaker turns, keyed by time (video, start, end, question span, asker, answerers, kind: qa now; challenge / follow_up later), rebuilt whenever turns or names change, no foreign keys to chunks. `turns_v1`: a speaker change ends a chunk, a short question stays with its answer, long answers split with the pause rules; later parts of a split answer carry a `Q (asker): ...` header in the embedded text only (quotes stay exact). Benchmarked against `pause_v1` with podcast questions (who said what, question + answer, "did X agree with Y"). Needs 2-3 human-annotated episodes first. |
 | 2f | **Question turns + role-agnostic exchanges** (next) | Decide per turn whether it is a question from what was said (caption `?`, question openers incl. Hinglish "kya / kaise / kyun", a short turn followed by someone else's long turn; a host only nudges the score). An exchange is a question by ANYONE plus the other speakers' responses; the asker is whoever spoke the question. Kinds: `qa`, `follow_up`, `leading` (a question that states a claim, answered by a short yes/agree). Metric: asker accuracy and leading-question recall against annotated turns (`"question": true` in the reference JSON). |
+| 2f+ | **Automatic naming v1** (proposed 25 Dec: after 2f, before 2g) | Built from 2c's parts. Known voices are named by voice profile. One-off guests get a name proposed from the title / description / intro by an LLM, matched to the unnamed label that speaks most. Below the voice-match threshold, or when the signals disagree, the label stays unnamed and is flagged for a human (see "UI notes"). Measured leave-one-out on the annotated episodes: build profiles from the others, name the held-out one, compare. Bar: about 95% of speaking time named correctly and no confident wrong names. |
 | 2g | **Roles per voice per video** | host / co-host / guest / role voice / unknown, with confidence and the deciding signal. Signals, strongest first: a `channel_hosts` registry (filled once per channel, matched by voice profile, the channel name only pre-fills it), recurrence (the voice in most of a channel's episodes is a host), behaviour (hand-offs, question rate, talk-time share), later the title ("X x Y", "ft. Y"). Below a margin the role stays `unknown`. One pipeline with per-format weights in config, not code forks per channel type. Metric: role accuracy. |
 | 2h | **Faces** (later) | Match voices to the people on screen using video frames. |
 
@@ -72,6 +73,23 @@ Credibility means every quoted word is credited to the person who actually said 
 5. **Measure before generalizing**: role accuracy, asker accuracy and leading-question recall on
    annotated episodes from several formats (interview, co-hosted, panel, third-party clips,
    compilation), not only Nikhil Kamath's channels.
+
+## UI notes (for Phase 3's minimal UI and Phase 6)
+
+- **Speaker check for flagged voices (Yash, 25 Dec 2026).** When a voice is unnamed, or named
+  below the confidence margin, the UI plays a 5-10 s clip of the actual video at a moment where
+  only that voice speaks (YouTube embed with start/end). It asks in a modal "who is this?",
+  offering the proposed name, the episode's other people, "someone else (type a name)" and
+  "not sure". Saving goes through the normal naming path: the label becomes `verified` with
+  method `manual`, the person's voice profile updates, and the video's exchanges, `turns_v1`
+  chunks and chunk speakers are rebuilt, so one answer fixes every chunk of that voice in that
+  episode. "Not sure" keeps it `unknown`.
+  - **Pick the clip carefully:** the label's longest turn with no overlapping speech, avoiding
+    the first and last second of the turn. Offer a second clip if the first one is unclear.
+  - **Keep a record:** store who confirmed it and when, so a wrong manual name can be traced
+    and undone.
+  - **Spread it:** after a confirmation, re-match that voice in the person's other unnamed
+    episodes and flag the new matches instead of naming them silently.
 
 ## Design decisions (and why)
 

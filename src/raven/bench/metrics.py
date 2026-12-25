@@ -15,13 +15,15 @@ metric below is defined over ALL the relevant chunks, not just the best one:
   coverage_at_k    share of the answer's seconds inside the top-k chunks (overlaps counted once)
   tokens_at_k      tokens the top k would put into the LLM's context
   coverage_at_budget  coverage using the top chunks that fit in `token_budget` tokens
+  speaker_purity   for questions that name who said it: share of the speech inside the relevant
+                   top-k chunks that the named person spoke (see speaker_purity below)
 
 Why coverage_at_budget matters: big chunks contain more of everything, so they win hit and
 coverage at a fixed k almost for free. Giving every chunker the same number of TOKENS instead
 of the same number of chunks is the fair comparison: it's what the LLM actually receives.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 
 MIN_OVERLAP_SECONDS = 3.0
@@ -149,3 +151,28 @@ def aggregate(scores: Sequence[QuestionScore]) -> dict[str, float]:
     result: dict[str, float] = {key: sum(r[key] for r in rows) / len(rows) for key in rows[0]}
     result["questions"] = len(rows)
     return result
+
+
+# (start, end, speaker name) per video, e.g. the named diarization turns.
+SpeakerTurns = Mapping[str, Sequence[tuple[float, float, str]]]
+
+
+def speaker_purity(
+    chunks: Sequence[RankedChunk], turns_by_video: SpeakerTurns, speaker: str
+) -> float | None:
+    """Share of the spoken seconds inside `chunks` that `speaker` spoke; None if nothing to score.
+
+    Time overlap can't tell a chunk of Badshah talking from a chunk where Badshah says one line
+    and someone else talks for a minute; both "contain the answer". Purity can: it is what decides
+    whether quoting the chunk would put someone else's words in the named person's mouth.
+    Seconds are summed per chunk (a stretch in two retrieved chunks counts twice, as the LLM sees
+    it twice) and per speaker (two people talking over each other both count). Silence is ignored.
+    """
+    named = total = 0.0
+    for chunk in chunks:
+        for start, end, who in turns_by_video.get(chunk.video_id, ()):
+            seconds = overlap_seconds(chunk.start, chunk.end, start, end)
+            total += seconds
+            if who == speaker:
+                named += seconds
+    return named / total if total > 0 else None

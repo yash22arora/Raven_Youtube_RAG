@@ -10,6 +10,9 @@ File: `bench/chunking_questions.jsonl`, one JSON object per line; lines starting
 - `type`: fact, number, opinion, explanation, comparison, and for podcasts `attribution`
   ("what did <person> say about X": gold covers only that person's own words) and `qa`
   ("how did <person> answer when <asker> asked about X": gold covers the question and the answer).
+- `speaker` (optional): the person whose own words answer the question. Set it on
+  `attribution` questions and on any question that names who said it; leave it off `qa`
+  (its gold includes the asker). Must match the person's name in the `people` table.
 - Podcast questions live in `bench/podcast_questions.jsonl` (run with `--questions`).
 - `gold`: **time ranges in the raw captions**, not chunk ids, so every chunker is judged the same.
   Several ranges = the answer appears in several places (several videos too).

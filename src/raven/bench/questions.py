@@ -4,7 +4,8 @@ One JSON object per line:
 
     {"id": "q01", "question": "...", "answer": "short reference answer",
      "type": "fact|number|opinion|explanation|comparison|attribution|qa",
-     "gold": [{"video_id": "abc123", "start": 312.0, "end": 371.5}], "notes": "optional"}
+     "gold": [{"video_id": "abc123", "start": 312.0, "end": 371.5}], "notes": "optional",
+     "speaker": "optional: the person whose words answer it, scored with speaker purity"}
 
 The answer is stored as TIME RANGES (not chunk ids) because every chunker cuts differently.
 Blank lines and lines starting with `//` are ignored.
@@ -33,6 +34,7 @@ class BenchQuestion:
     type: str
     gold: list[GoldSpan]
     notes: str = ""
+    speaker: str = ""
 
 
 def _parse_gold(raw: object, where: str) -> list[GoldSpan]:
@@ -88,6 +90,9 @@ def load_questions(path: str | Path) -> list[BenchQuestion]:
             raise QuestionFileError(
                 f"{where}: unknown type {data['type']!r}; choose from {', '.join(QUESTION_TYPES)}"
             )
+        speaker = data.get("speaker", "")
+        if "speaker" in data and (not isinstance(speaker, str) or not speaker.strip()):
+            raise QuestionFileError(f"{where}: 'speaker' must be a non-empty string if given")
         seen.add(data["id"])
         questions.append(
             BenchQuestion(
@@ -97,6 +102,7 @@ def load_questions(path: str | Path) -> list[BenchQuestion]:
                 type=data["type"],
                 gold=_parse_gold(data["gold"], where),
                 notes=str(data.get("notes", "")),
+                speaker=speaker,
             )
         )
     return questions

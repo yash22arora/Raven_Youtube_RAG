@@ -114,7 +114,17 @@ By type, recall@5 (`pause_v1` → `turns_v1`): `qa` 0.33 → 0.47 (hit 0.63 → 
 | Nikhil's $5 trillion argument | Nikhil Kamath | 0.21 | 1.00 |
 | **mean** | | **0.58** | **0.81** |
 
+**Speaker purity from the pipeline** (rerun 25 Dec, `bench/results/20261225-220503_chunkers.md`). The benchmark now scores it: pyannote turns plus the verified names, every relevant chunk in the top 5, on the 19 questions that name a speaker. It's scored only where a relevant chunk was found: 17 questions for `pause_v1`, 18 for `turns_v1`.
+
+| chunker | speaker purity | n |
+|---|---|---|
+| pause_v1 | 0.761 | 17 |
+| turns_v1 | **0.852** | 18 |
+
+On the 17 questions both chunkers score, the means are 0.761 and 0.851. The paired difference is +0.089 [-0.02, +0.21]; `turns_v1` is purer on 12 and less pure on 3. The biggest gains are on mixed stretches: Nikhil's $5 trillion argument (0.19 → 0.98), Badshah (0.28 → 0.81) and LeCun (0.68 → 0.98). The 3 losses all come from the question-binding rule: Nilekani (1.00 → 0.77, because Nikhil's 30-second question is bound to the start of the answer), Kumar Birla (0.79 → 0.56, a rapid back-and-forth) and Nirupa (0.98 → 0.95).
+
 **What I read from it**
+- **Chunk-level purity can't reach 1.0 with question binding, and that's fine as long as quotes come from turns.** A `turns_v1` chunk that holds the question and its answer is meant to mix two voices. What matters is that the answer step quotes at the turn level (`get_turns`, Phase 3) and never treats the whole chunk as one person's words. Phase 4 claims already require this.
 - **`turns_v1` is better on every metric while returning 27% fewer tokens**, but with 27 questions only hit@5 approaches significance (its interval touches zero), so the overall result is a direction, not proof. `turns_v1` never misses a question that `pause_v1` gets: it gains 3 (Banga's machine-written code, Rehman's reply to Nikhil, Nikhil's answer to Ranbir) and loses none.
 - **Purity is the bigger win for credibility.** With `pause_v1`, the chunk retrieved for "Nikhil's $5 trillion argument" is 79% Nikesh speaking, and the one for Badshah is 74% other people. Quoting from those chunks risks crediting words to the wrong person. `turns_v1` raises the mean purity from 0.58 to 0.81. Time-overlap metrics can't see this, so purity has to become a benchmark metric.
 - **Reversed roles break `turns_v1`'s question binding.** When Badshah or Ranbir asks Nikhil something, `turns_v1` makes a 4-second chunk out of the question alone (535–539 s, 1892–1896 s). The answer goes into a separate chunk, because only the host's questions are bound to the answer that follows. The tiny question chunks then rank first because they read like the query (the Ranbir one ranks top for both questions about it). This is the exact case step 2f fixes: decide per turn whether something is a question, whoever asks it.

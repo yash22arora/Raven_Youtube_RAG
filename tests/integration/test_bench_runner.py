@@ -181,3 +181,65 @@ def test_new_question_embeddings_are_saved_even_when_no_chunk_needs_embedding(db
     run_chunker_benchmark(db_session, questions[1:], ["fine"], CachedEmbedder(third, store))
     assert second.calls == [[questions[1].question]]
     assert third.calls == []  # the new question's vector was committed by the second run
+
+
+def _diarize(db_session, video, turns, names):
+    from raven.models import Diarization, Person, VideoSpeaker
+
+    db_session.add(Diarization(video_id=video.id, model="fake", turns=turns))
+    for label, name in names.items():
+        person = Person(name=name)
+        db_session.add(person)
+        db_session.flush()
+        db_session.add(
+            VideoSpeaker(
+                video_id=video.id, label=label, person_id=person.id, attribution="verified"
+            )
+        )
+    db_session.flush()
+
+
+def test_speaker_purity_scores_only_questions_that_name_a_speaker(db_session, corpus):
+    video, questions = corpus
+    # 0-30 s Nikhil, 30-80 s Nikesh. Gold for q1 is 20-60 s.
+    _diarize(
+        db_session,
+        video,
+        [
+            {"start": 0.0, "end": 30.0, "label": "SPEAKER_00"},
+            {"start": 30.0, "end": 80.0, "label": "SPEAKER_01"},
+        ],
+        {"SPEAKER_00": "Nikhil Kamath", "SPEAKER_01": "Nikesh Arora"},
+    )
+    q1 = BenchQuestion(
+        "q1",
+        "How is nvidia doing?",
+        "well",
+        "attribution",
+        questions[0].gold,
+        speaker="Nikesh Arora",
+    )
+    result = run_chunker_benchmark(
+        db_session, [q1, questions[1]], ["fine", "coarse"], KeywordEmbedder(), k=2
+    )
+
+    fine_q1, fine_q2 = result.questions["fine"]
+    # fine: relevant top-2 chunks are 20-40 (10 s Nikhil, 10 s Nikesh) and 40-60 (Nikesh)
+    assert fine_q1.scores["speaker_purity"] == pytest.approx(30 / 40)
+    assert "speaker_purity" not in fine_q2.scores  # no speaker named
+    # coarse: the relevant top-2 chunks are 0-50 (30 Nikhil + 20 Nikesh) and 50-80 (30 Nikesh)
+    assert result.questions["coarse"][0].scores["speaker_purity"] == pytest.approx(50 / 80)
+    assert result.aggregates["fine"]["speaker_purity"] == pytest.approx(0.75)
+    assert result.aggregates["fine"]["purity_questions"] == 1
+    assert "purity" in render_markdown(result)
+
+
+def test_speaker_purity_is_absent_when_the_gold_video_has_no_diarization(db_session, corpus):
+    _, questions = corpus
+    q1 = BenchQuestion(
+        "q1", "nvidia?", "x", "attribution", questions[0].gold, speaker="Nikesh Arora"
+    )
+    result = run_chunker_benchmark(db_session, [q1], ["fine"], KeywordEmbedder(), k=2)
+
+    assert "speaker_purity" not in result.questions["fine"][0].scores
+    assert "speaker_purity" not in result.aggregates["fine"]

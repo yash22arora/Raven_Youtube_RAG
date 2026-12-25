@@ -226,10 +226,28 @@ def ingest_transcripts(
 
 @ingest_app.command("chunk")
 def ingest_chunk(
-    chunker: str = typer.Option(..., help=f"One of: {', '.join(CHUNKER_NAMES)}"),
+    chunker: str = typer.Option(
+        "auto",
+        help=f"auto (turns_v1 where diarized, else pause_v1) or one of: {', '.join(CHUNKER_NAMES)}",
+    ),
     rechunk: bool = typer.Option(False, help="Replace existing chunks from this chunker"),
 ) -> None:
     """Clean transcripts and split them into chunks with the chosen strategy."""
+    if chunker == "auto":
+        from raven.ingest.chunking.preferred import DIARIZED_CHUNKER, FALLBACK_CHUNKER
+
+        with open_session() as session:
+            diarized = set(session.scalars(select(Diarization.video_id)))
+            videos = list(session.scalars(select(Transcript.video_id).distinct()))
+            parts = []
+            for name, ids in (
+                (DIARIZED_CHUNKER, [v for v in videos if v in diarized]),
+                (FALLBACK_CHUNKER, [v for v in videos if v not in diarized]),
+            ):
+                r = chunk_videos(session, make_chunker(name), rechunk=rechunk, video_ids=ids)
+                parts.append(f"{name}: {len(ids)} videos, {r.chunks} new chunks")
+        typer.echo("chunked " + "; ".join(parts))
+        return
     check_chunker(chunker)
     with open_session() as session:
         embed = None

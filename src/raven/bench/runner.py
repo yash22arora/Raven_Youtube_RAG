@@ -2,7 +2,8 @@
 
 Flow per chunker: embed the chunks that have no vector yet, embed the questions, retrieve the
 nearest `candidates` chunks of THAT chunker for each question (exact search), and score them
-against the golden time ranges.
+against the golden time ranges. Questions that name a speaker also get speaker_purity, from
+the gold video's named diarization turns (videos without a diarization are skipped).
 """
 
 from collections import defaultdict
@@ -150,6 +151,18 @@ def _pool(session: Session, chunker: str, video_ids: set[str]) -> list[RankedChu
     return [_ranked(chunk, vid) for chunk, vid in rows]
 
 
+def _speaker_turns(session: Session, video_ids: set[str]) -> dict[str, list[tuple]]:
+    """youtube id -> [(start, end, name)] from the named, smoothed diarization turns."""
+    from raven.speakers.pipeline import named_turns  # local: keeps bench importable on its own
+
+    out: dict[str, list[tuple]] = {}
+    for video in session.scalars(select(Video).where(Video.youtube_video_id.in_(video_ids))):
+        turns = named_turns(session, video)
+        if turns is not None:
+            out[video.youtube_video_id] = [(t.start, t.end, t.label) for t in turns]
+    return out
+
+
 def _mean(rows: Sequence[dict[str, float]]) -> dict[str, float]:
     keys = ("hit_at_k", "recall_at_k", "coverage_at_budget")
     out = {k: sum(r[k] for r in rows) / len(rows) for k in keys}
@@ -182,6 +195,8 @@ def run_chunker_benchmark(
     # Questions are embedded once and reused for every chunker.
     query_vectors = embed([q.question for q in questions]) if questions else []
     session.commit()  # keep question vectors in the embedding cache even if nothing else commits
+    speaker_videos = {g.video_id for q in questions if q.speaker for g in q.gold}
+    turns_by_video = _speaker_turns(session, speaker_videos) if speaker_videos else {}
     for chunker in chunkers:
         embed_missing_chunks(session, chunker, embed)
         per_question: list[QuestionResult] = []
@@ -196,6 +211,12 @@ def run_chunker_benchmark(
             scores.append(score)
             flags = [metrics.is_relevant(c, q.gold) for c in ranked]
             first = next((i + 1 for i, rel in enumerate(flags) if rel), None)
+            extra: dict[str, float] = {}
+            if q.speaker:
+                relevant_top = [c for c, rel in zip(ranked[:k], flags[:k], strict=False) if rel]
+                purity = metrics.speaker_purity(relevant_top, turns_by_video, q.speaker)
+                if purity is not None:
+                    extra["speaker_purity"] = purity
             per_question.append(
                 QuestionResult(
                     question_id=q.id,
@@ -213,10 +234,16 @@ def run_chunker_benchmark(
                         }
                         for c, rel in zip(ranked[:k], flags[:k], strict=False)
                     ],
-                    scores=asdict(score),
+                    scores={**asdict(score), **extra},
                 )
             )
         result.aggregates[chunker] = metrics.aggregate(scores)
+        purities = [
+            qr.scores["speaker_purity"] for qr in per_question if "speaker_purity" in qr.scores
+        ]
+        if purities:
+            result.aggregates[chunker]["speaker_purity"] = sum(purities) / len(purities)
+            result.aggregates[chunker]["purity_questions"] = len(purities)
         result.questions[chunker] = per_question
         grouped: dict[str, list[dict[str, float]]] = defaultdict(list)
         for qr in per_question:
@@ -230,11 +257,15 @@ def _f(x: float) -> str:
 
 
 def main_table(result: BenchmarkResult) -> str:
-    headers = [h for h, _ in METRIC_COLUMNS] + ["chunks/answer"]
+    headers = [h for h, _ in METRIC_COLUMNS] + ["chunks/answer", "speaker purity (n)"]
     lines = ["| chunker | " + " | ".join(headers) + " |", "|" + "---|" * (len(headers) + 1)]
     for chunker, agg in result.aggregates.items():
         cells = [_f(agg.get(key, 0.0)) for _, key in METRIC_COLUMNS]
         cells.append(_f(agg.get("relevant_total", 0.0)))
+        purity = agg.get("speaker_purity")
+        cells.append(
+            f"{_f(purity)} ({int(agg['purity_questions'])})" if purity is not None else "-"
+        )
         lines.append(f"| {chunker} | " + " | ".join(cells) + " |")
     return "\n".join(lines)
 
@@ -250,6 +281,9 @@ def render_markdown(result: BenchmarkResult) -> str:
         "into many pieces is not flattered.",
         "- coverage@budget gives each chunker the same number of tokens, so it is the fair "
         "cross-chunker comparison.",
+        "- speaker purity: for questions that name who said it, the share of the speech in the "
+        "relevant top-k chunks that this person spoke (diarized videos only). Low purity means "
+        "quoting the chunk risks crediting someone else's words to them.",
         "",
         "## By question type (hit@k / recall@k / coverage@budget)",
         "",

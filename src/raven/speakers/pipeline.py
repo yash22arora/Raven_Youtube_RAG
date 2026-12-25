@@ -247,22 +247,17 @@ def diarize_videos(
 
 
 def refresh_turns_chunks(session: Session, video_id: int, chunker: Any = None) -> int:
-    """Re-chunk a video's turns_v1 chunks after its turns or names changed; returns chunks made.
+    """(Re)build a diarized video's turns_v1 chunks; returns chunks made (0 if not diarized).
 
-    turns_v1 boundaries and its "Q (<host>): ..." headers come from the speakers, so they go
-    stale when diarization or naming changes. Videos with no turns_v1 chunks are left alone (run
-    `ingest chunk --chunker turns_v1` to create them). Re-chunking costs no API call; new chunk
-    texts are embedded (through the cache) when the benchmark or retrieval next needs them.
+    turns_v1 is the preferred chunker wherever there are speaker turns (Exp 3), so diarizing a
+    video creates them, and naming or re-diarizing rebuilds them: the boundaries and the
+    "Q (<host>): ..." headers come from the speakers and go stale otherwise. Costs no API call;
+    new chunk texts are embedded (through the cache) when the benchmark or retrieval needs them.
     """
     from raven.ingest.chunking.registry import make_chunker  # local: ingest imports this module
     from raven.ingest.pipeline import chunk_videos
 
-    has = session.scalar(
-        select(TranscriptChunk.id)
-        .where(TranscriptChunk.video_id == video_id, TranscriptChunk.chunker == "turns_v1")
-        .limit(1)
-    )
-    if has is None:
+    if session.scalar(select(Diarization.id).where(Diarization.video_id == video_id)) is None:
         return 0
     report = chunk_videos(
         session, chunker or make_chunker("turns_v1"), rechunk=True, video_ids=[video_id]

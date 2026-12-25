@@ -169,7 +169,8 @@ serve every chunker; the Phase 3 agent can look up the question around any chunk
 
 ```bash
 uv run raven speakers exchanges --show
-uv run raven ingest chunk --chunker turns_v1             # once; diarize/name refresh them afterwards
+uv run raven ingest chunk                                # auto: turns_v1 where diarized, else pause_v1
+# diarize / name create and refresh a video's turns_v1 chunks on their own
 uv run raven speakers rebuild-profiles                   # once, to drop old narrator profiles
 uv run raven speakers profiles
 ```

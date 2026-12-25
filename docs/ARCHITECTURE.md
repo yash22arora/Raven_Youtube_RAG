@@ -23,7 +23,7 @@ flowchart TD
         TR["ingest transcripts<br/>captions: manual EN > auto EN > manual HI > auto HI"]
         CHAP["chapters<br/>1. parsed from description  2. YouTube's own via yt-dlp<br/>(3. LLM topics: parked)"]
         CLEAN["clean captions<br/>html, tags, fillers, whitespace"]
-        CHUNK["ingest chunk --chunker ...<br/>time_window_v1 | pause_v1 (default) | semantic_v1/v2 | turns_v1"]
+        CHUNK["ingest chunk (auto)<br/>turns_v1 where diarized, else pause_v1<br/>also: time_window_v1, semantic_v1/v2"]
         TOPICS["topics per chunk<br/>chapters a chunk overlaps by >= 3 s"]
         CH --> DISC --> TR --> CLEAN --> CHUNK --> TOPICS
         TR --> CHAP --> TOPICS
@@ -45,7 +45,7 @@ flowchart TD
         QTURN["question turns (2f)<br/>per turn, by anyone: '?', openers, short->long"]:::next
         ROLES["roles per voice (2g)<br/>channel_hosts registry, recurrence, behaviour"]:::planned
         EXCH["exchanges (time-anchored)<br/>question span, asker, answerers, kind"]
-        TURNS["turns_v1 chunks<br/>speaker change ends a chunk; question + start of answer together;<br/>later parts carry hidden context 'Q (asker): ...'"]
+        TURNS["turns_v1 chunks<br/>speaker change ends a chunk; question + start of answer together;<br/>later parts carry hidden context 'Q (asker): ...'<br/>built on diarize, rebuilt on naming"]
         FACES["faces from video frames (2h)"]:::planned
         AUDIO --> DIAR --> MERGE --> SPK
         DIAR --> NAME --> SPK
@@ -72,7 +72,7 @@ flowchart TD
     %% ---------- evaluation ----------
     subgraph EVAL["Evaluation (built)"]
         direction TB
-        BCH["bench chunkers<br/>golden time ranges -> recall, MAP, coverage@800 tokens<br/>finance set + podcast set (attribution, qa)"]
+        BCH["bench chunkers<br/>golden time ranges -> recall, MAP, coverage@800 tokens<br/>finance set + podcast set (attribution, qa)<br/>+ speaker purity for named-speaker questions"]
         BDI["bench diarization<br/>human references -> DER, coverage, purity"]
         BROLE["asker / role accuracy, leading-question recall"]:::next
     end
@@ -117,7 +117,7 @@ flowchart TD
 | Discover | `raven.youtube.data_api`, `ingest.pipeline.discover_videos` | `videos` (long uploads only) |
 | Captions | `raven.youtube.transcripts`, `ingest.pipeline.fetch_transcripts` | `transcripts.segments` (raw, never edited) |
 | Chapters | `ingest.chapters`, `youtube.chapters` | `videos.chapters`, `chapters_source` |
-| Clean + chunk | `ingest.clean`, `ingest.chunking.*` | `transcript_chunks` per chunker |
+| Clean + chunk | `ingest.clean`, `ingest.chunking.*`; `chunking.preferred` picks turns_v1 (diarized) else pause_v1 | `transcript_chunks` per chunker |
 | Audio + diarize | `youtube.audio`, `speakers.diarize`, `speakers.pipeline` | `diarizations`, `video_speakers` |
 | Names | `speakers.reference`, `speakers.evaluate`, `speakers.pipeline.name_from_reference` | `video_speakers.person_id`, `people.voice_embedding` |
 | Structure | `speakers.turns`, `speakers.exchanges` | `exchanges`, chunk `speakers` |

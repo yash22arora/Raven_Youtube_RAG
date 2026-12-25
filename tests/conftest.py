@@ -65,3 +65,19 @@ def db_session(migrated_engine: Engine) -> Iterator[Session]:
 @pytest.fixture
 def fixtures_dir() -> Path:
     return FIXTURES
+
+
+class _WordEncoder:
+    """Stands in for tiktoken's cl100k_base: one token per word, no download."""
+
+    def encode(self, text: str) -> list[str]:
+        return text.split()
+
+
+@pytest.fixture(autouse=True)
+def _no_tiktoken_download(monkeypatch):
+    # Code paths that build the default chunkers (e.g. diarize -> turns_v1 chunks) count tokens
+    # with tiktoken, which downloads its encoding on first use. Tests must not need the network.
+    from raven.ingest import types
+
+    monkeypatch.setattr(types, "_encoder", _WordEncoder())

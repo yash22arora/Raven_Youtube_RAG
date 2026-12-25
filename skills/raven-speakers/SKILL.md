@@ -61,6 +61,9 @@ guest appears as the asker, the host rule is wrong for that video.
 
 After a change to the exchange or host rules, refresh both outputs:
 `uv run raven speakers exchanges` and `uv run raven ingest chunk --chunker turns_v1 --rechunk`.
+Diarizing or naming a video (re)builds its `turns_v1` chunks by itself, so this is only needed
+after a rule change. Retrieval prefers `turns_v1` for diarized videos and `pause_v1` elsewhere
+(`raven.ingest.chunking.preferred`).
 
 ## Rules that matter
 

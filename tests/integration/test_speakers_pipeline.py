@@ -355,7 +355,7 @@ def test_named_labels_are_listed_by_speaking_time_in_the_chunk(db_session, tmp_p
 
     report = assign_chunk_speakers(db_session)
 
-    assert report.chunks_tagged == 2
+    assert report.chunks_tagged == 3  # 2 test_v1 chunks + the turns_v1 chunk made at diarize
     # chunk 1 (30-70): 00 speaks 10 + 10 = 20 s, 01 speaks 20 s: tie, 00's first turn is earlier
     assert speakers_by_index(db_session, video, "test_v1") == [
         ["Nikhil Kamath"],
@@ -663,7 +663,7 @@ def test_name_from_reference_tags_the_chunks(db_session, tmp_path):
 
     report = name_from_reference(db_session, reference_for("a"))
 
-    assert report.chunks_tagged == 2
+    assert report.chunks_tagged == 3  # 2 test_v1 chunks + the turns_v1 chunk made at diarize
     assert speakers_by_index(db_session, video, "test_v1") == [
         ["Nikhil Kamath"],
         ["Nikhil Kamath", "Guest One"],
@@ -700,7 +700,7 @@ def test_cli_name_prints_one_line_per_mapping(db_session, tmp_path, monkeypatch)
     assert result.output == (
         "SPEAKER_00 -> Nikhil Kamath (coverage 1.00)\n"
         "SPEAKER_01 -> Guest One (coverage 1.00)\n"
-        "chunks_tagged=2\n"
+        "chunks_tagged=3\n"
     )
 
     bad = CliRunner().invoke(cli.app, ["speakers", "name", "--from-reference", str(tmp_path / "x")])
@@ -873,7 +873,10 @@ def turns_video(session: Session, tmp_path: Path, diarize: bool = True) -> Video
 
 
 def turns_chunks(session: Session, video: Video) -> list[TranscriptChunk]:
-    chunk_videos(session, make_chunker("turns_v1", count_tokens=word_count), clean=list)
+    # rechunk: diarizing already made turns_v1 chunks, before the test named anyone
+    chunk_videos(
+        session, make_chunker("turns_v1", count_tokens=word_count), clean=list, rechunk=True
+    )
     return list(
         session.scalars(
             select(TranscriptChunk)
@@ -998,8 +1001,57 @@ def test_refresh_turns_chunks_after_naming_updates_headers(db_session, tmp_path)
     assert rows[1].context == "Q (Nikhil Kamath): what about gold?"
 
 
-def test_refresh_turns_chunks_leaves_videos_without_turns_chunks_alone(db_session, tmp_path):
+def test_diarizing_creates_turns_v1_chunks_even_if_none_existed(db_session, tmp_path):
+    # turns_v1 is the preferred chunker wherever there are speaker turns (Exp 3), so a video
+    # gets its turns_v1 chunks as soon as it is diarized, without a separate `ingest chunk`.
+    video = turns_video(db_session, tmp_path)  # diarizes; no chunks existed before
+
+    rows = db_session.scalars(
+        select(TranscriptChunk).where(
+            TranscriptChunk.video_id == video.id, TranscriptChunk.chunker == "turns_v1"
+        )
+    ).all()
+    assert len(rows) == 3
+
+
+def test_refresh_turns_chunks_does_nothing_without_a_diarization(db_session, tmp_path):
     from raven.speakers.pipeline import refresh_turns_chunks
 
-    video = turns_video(db_session, tmp_path)
+    video = turns_video(db_session, tmp_path, diarize=False)
     assert refresh_turns_chunks(db_session, video.id) == 0
+    assert db_session.scalar(select(TranscriptChunk.id).limit(1)) is None
+
+
+def test_preferred_chunks_are_turns_v1_where_diarized_else_pause_v1(db_session, tmp_path):
+    from raven.ingest.chunking.preferred import preferred_chunks_query
+
+    diarized = turns_video(db_session, tmp_path)  # gets turns_v1 on diarize
+    plain = transcribed(db_session, "b")
+    for name in ("pause_v1", "turns_v1"):  # both chunkers over every video
+        chunk_videos(db_session, make_chunker(name, count_tokens=word_count), rechunk=True)
+
+    picked = {(c.video_id, c.chunker) for c in db_session.scalars(preferred_chunks_query())}
+    # diarized -> turns_v1 only; not diarized -> pause_v1 only (its turns_v1 chunks are just
+    # pause rules without overlap, so they're not preferred)
+    assert picked == {(diarized.id, "turns_v1"), (plain.id, "pause_v1")}
+
+
+def test_ingest_chunk_auto_uses_turns_v1_where_diarized_else_pause_v1(
+    db_session, tmp_path, monkeypatch
+):
+    diarized = turns_video(db_session, tmp_path)
+    plain = transcribed(db_session, "b")
+    db_session.query(TranscriptChunk).delete()
+    db_session.flush()
+
+    @contextmanager
+    def fake_session():
+        yield db_session
+
+    monkeypatch.setattr(cli, "open_session", fake_session)
+    result = CliRunner().invoke(cli.app, ["ingest", "chunk"])
+
+    assert result.exit_code == 0, result.output
+    made = {(c.video_id, c.chunker) for c in db_session.scalars(select(TranscriptChunk))}
+    assert made == {(diarized.id, "turns_v1"), (plain.id, "pause_v1")}
+    assert "turns_v1: 1 videos" in result.output and "pause_v1: 1 videos" in result.output

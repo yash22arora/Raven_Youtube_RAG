@@ -1,6 +1,6 @@
 ---
 name: raven-ingest
-description: Run Raven's Phase 1 ingestion: add YouTube channels, discover long videos, fetch captions (and YouTube chapters), chunk with pause_v1 (or turns_v1 for diarized podcasts), attach chapter topics, check stats. Use when adding channels or videos to the corpus, or refreshing it.
+description: Run Raven's Phase 1 ingestion: add YouTube channels, discover long videos, fetch captions (and YouTube chapters), chunk (turns_v1 where diarized, else pause_v1), attach chapter topics, check stats. Use when adding channels or videos to the corpus, or refreshing it.
 ---
 
 # Raven ingestion
@@ -13,7 +13,7 @@ Order matters; every step is idempotent and commits per video, so re-running is 
 uv run raven channels add @handle [@handle2 ...]       # 1. register channels (handle or UC... id)
 uv run raven ingest discover --max-videos 20           # 2. newest LONG videos per channel (Shorts skipped)
 uv run raven ingest transcripts --limit 10             # 3. captions + YouTube chapters (yt-dlp) for new videos
-uv run raven ingest chunk --chunker pause_v1           # 4. chunk (pause_v1 is the default/winner)
+uv run raven ingest chunk                              # 4. chunk: auto = turns_v1 where diarized, else pause_v1
 uv run raven ingest chapters --fetch-missing --show    # 5. chapters -> chunk topics (asks YouTube for missing ones)
 uv run raven ingest stats                              # 6. check counts per channel and chunker
 ```
@@ -28,7 +28,9 @@ uv run raven ingest stats                              # 6. check counts per cha
 - Keep batches small (`--limit 10`); YouTube flagged this IP before.
 - `ingest chunk` for a semantic chunker costs OpenAI embeddings (cached in `embedding_cache`);
   pause/time-window chunkers are free. Use `--rechunk` only to replace existing chunks.
-- Chunkers: `time_window_v1`, `pause_v1` (default), `semantic_v1`, `semantic_v2`, `turns_v1`.
+- Chunkers: `time_window_v1`, `pause_v1` (default without diarization), `semantic_v1`,
+  `semantic_v2`, `turns_v1` (default for diarized videos; Exp 3). `--chunker auto` (the default)
+  picks per video; diarizing a video creates its `turns_v1` chunks on its own.
 - **`turns_v1` follows who is speaking** and needs a diarization (`raven-speakers`; name the
   voices first so headers carry names). A video without one falls back to plain pause rules
   (no overlap). Videos that already have `turns_v1` chunks are skipped: after diarizing or naming,
