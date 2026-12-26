@@ -146,19 +146,22 @@ def score_exchanges(
     tolerance: float = 3.0,
 ) -> ExchangeScore:
     """Match each gold question turn to at most one exchange (question_start, question_end,
-    asker): the question spans overlap by at least 1 s, or their ends are within `tolerance`."""
+    asker). Eligible: the question spans overlap by at least 1 s, or their ends are within
+    `tolerance`. Among the eligible, the most overlap wins, then the nearest end."""
     gold = sorted((t for t in gold_turns if t.get("question")), key=lambda t: t["start"])
     score = ExchangeScore(gold=len(gold), exchanges=len(exchanges))
     used: set[int] = set()
     for g in gold:
-        best = None
+        best, best_key = None, None
         for i, (qs, qe, _) in enumerate(exchanges):
             if i in used:
                 continue
             overlap = min(qe, g["end"]) - max(qs, g["start"])
-            if overlap >= 1.0 or abs(qe - g["end"]) <= tolerance:
-                best = i
-                break
+            gap = abs(qe - g["end"])
+            if overlap >= 1.0 or gap <= tolerance:
+                key = (max(overlap, 0.0), -gap)
+                if best_key is None or key > best_key:
+                    best, best_key = i, key
         if best is None:
             score.errors.append(("missed", g["start"], g["end"], g["label"], ""))
             continue

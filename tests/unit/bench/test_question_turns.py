@@ -95,3 +95,15 @@ def test_score_exchanges_lists_the_errors():
     s = score_exchanges([(60.0, 64.0, N), (90.0, 95.0, "SPEAKER_02")], gold)
     assert [e[0] for e in s.errors] == ["missed", "wrong", "unknown"]
     assert "errors" not in s.as_dict()
+
+
+def test_score_exchanges_picks_the_best_matching_exchange_not_the_first():
+    # pyannote's turns give several exchanges near one gold question; the one whose question span
+    # overlaps the gold question most is the match (Exp 5: first-fit matched a neighbour's
+    # exchange that merely ended within 3 s, and counted a wrong asker).
+    from raven.bench.question_turns import score_exchanges
+
+    gold = [{"start": 909, "end": 910, "label": N, "question": True}]
+    exchanges = [(887.0, 907.0, G), (908.0, 909.5, N), (910.0, 917.0, N)]
+    s = score_exchanges(exchanges, gold)
+    assert (s.asker_right, s.asker_wrong) == (1, 0)

@@ -182,3 +182,28 @@ scorer; it gives identical numbers, so the matching isn't the cause.
   A likely generic fix is to mark the asker `unknown` when the question run is short and
   pyannote's label for it is uncertain (overlaps another voice, or disagrees with the caption
   `>>` markers), rather than trusting the label.
+
+### Exp 5 error review: the 12 wrong askers and 1 unknown, read one by one (26 Dec)
+
+From `bench/results/20261226-120957_exchanges.md` (`bench exchanges --show`):
+
+| cause | count | cases |
+|---|---|---|
+| **Scorer artifact.** An exchange with the right asker exists, but first-fit matched a neighbour that merely ended within 3 s | 4 | 5WOTYJKKits 15:09, 16:57, 29:16; vPvnzWoK24Q 1:07:50 |
+| **Host question swallowed into the guest's run.** pyannote (or our smoothing) put Nikhil's short question inside the guest's turn, so the guest's run ends with the question and is labelled a question asked by the guest | 5 | 5WOTYJKKits 05:14 (Badshah); CoolKWgGMiE 20:02 (Nilekani, a 66 s run); vPvnzWoK24Q 28:49, 38:33, 43:22 (Nikesh) |
+| **Wrong voice on a 1-2 s question** | 3 | 5WOTYJKKits 10:16 (Shantanu heard as Nikhil), 16:12 (Shantanu as Diipa), 20:49 (Nikhil as Diipa) |
+| Unknown, by design (the unnamed extra voice) | 1 | vPvnzWoK24Q 26:02, SPEAKER_01 |
+
+**Fixed now:** the scorer picks the exchange whose question span overlaps the gold question
+most, then the nearest end. It no longer takes the first one in range. It applies to both
+labelers; re-running `bench exchanges` costs nothing.
+
+**What I'm aiming at (generic, not Nikhil-specific):**
+- **Swallowed questions:** when the question sentence at the end of a run sits after a caption
+  `>>` speaker change, or overlaps another voice in pyannote's raw (unsmoothed) turns, credit it
+  to that voice if there is exactly one, else mark the asker unknown.
+- **1-2 s questions:** use asker confidence by length. Below a minimum, the asker is unknown
+  unless the voice is clean (no other voice overlapping, and the turn matches its profile).
+  First I need to measure how many right askers come from turns that short.
+- Both need pyannote's raw turns, so there's now `raven speakers export-turns`. It writes the
+  turns, names, chapters and the LLM answer cache to `data/turns/` for offline analysis.

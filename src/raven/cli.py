@@ -573,6 +573,48 @@ def speakers_exchanges(
                 typer.echo("  (no exchanges)")
 
 
+@speakers_app.command("export-turns")
+def speakers_export_turns(
+    out: Annotated[Path, typer.Argument(help="Folder to write <video_id>.turns.json into")] = Path(
+        "data/turns"
+    ),
+) -> None:
+    """Write each diarized video's pyannote turns, names and chapters, plus the LLM answer cache,
+    as JSON, so end-to-end speaker work can be analysed away from the database."""
+    from raven.models import LLMCache
+    from raven.speakers.pipeline import display_names, named_turns
+
+    out.mkdir(parents=True, exist_ok=True)
+    n = 0
+    with open_session() as session:
+        diarized = select(Diarization)
+        for d in session.scalars(diarized):
+            video = session.get(Video, d.video_id)
+            named = named_turns(session, video) or []
+            payload = {
+                "video_id": video.youtube_video_id,
+                "title": video.title,
+                "model": d.model,
+                "turns_raw": d.turns,
+                "names": display_names(session, video.id),
+                "turns_named": [t.to_dict() for t in named],
+                "chapters": video.chapters,
+            }
+            path = out / f"{video.youtube_video_id}.turns.json"
+            path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+            n += 1
+        cache = out / "llm_cache.jsonl"
+        with cache.open("w", encoding="utf-8") as f:
+            for row in session.scalars(select(LLMCache)):
+                f.write(
+                    json.dumps(
+                        {"model": row.model, "prompt_hash": row.prompt_hash, "answer": row.answer}
+                    )
+                    + "\n"
+                )
+    typer.echo(f"wrote {n} videos to {out} (+ llm_cache.jsonl)")
+
+
 @speakers_app.command("eval-questions")
 def speakers_eval_questions(
     labeler: Annotated[str, typer.Option(help="rules (free) or llm (OpenAI, cached)")] = "rules",

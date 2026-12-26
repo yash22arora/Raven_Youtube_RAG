@@ -27,6 +27,7 @@ COMMANDS = [
     ["speakers", "profiles"],
     ["speakers", "rebuild-profiles"],
     ["speakers", "eval-questions"],
+    ["speakers", "export-turns"],
     ["bench"],
     ["bench", "chunkers"],
     ["bench", "diarization"],

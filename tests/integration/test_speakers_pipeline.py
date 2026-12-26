@@ -1148,3 +1148,23 @@ def test_cli_bench_exchanges_scores_stored_exchanges(db_session, tmp_path, monke
 
     assert result.exit_code == 0, result.output
     assert "| t | 1 | 1 | 1.00 / 1.00 | 1 / 0 / 0 | 1.00 | 1.00 |" in result.output
+
+
+def test_cli_export_turns_writes_turns_names_and_the_llm_cache(db_session, tmp_path, monkeypatch):
+    from raven.models import LLMCache
+
+    video = _talk_video(db_session, tmp_path)
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath")
+    db_session.add(LLMCache(model="m", prompt_hash="a" * 64, answer={"question": True}))
+    db_session.flush()
+    use_session(monkeypatch, db_session)
+
+    result = CliRunner().invoke(cli.app, ["speakers", "export-turns", str(tmp_path / "out")])
+
+    assert result.exit_code == 0, result.output
+    data = json.loads((tmp_path / "out" / "t.turns.json").read_text())
+    assert data["names"]["SPEAKER_00"] == "Nikhil Kamath"
+    assert data["turns_named"][0]["label"] == "Nikhil Kamath"
+    assert len(data["turns_raw"]) == 4
+    cache = (tmp_path / "out" / "llm_cache.jsonl").read_text().splitlines()
+    assert json.loads(cache[0])["answer"] == {"question": True}
