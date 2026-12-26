@@ -90,3 +90,30 @@ def test_text_and_times_come_from_the_segments():
     s = segs((1.5, 2, "q?"), (3.5, 4, "answer."))
     (c,) = chunker().chunk_with_speakers(s, [N, G], host=N)
     assert (c.text, c.start_seconds, c.end_seconds) == ("q? answer.", 1.5, 7.5)
+
+
+# --- T3': question spans from stored exchanges (2f: anyone can ask) ------------------------
+
+
+def test_a_guest_question_from_the_exchanges_binds_to_the_hosts_answer():
+    s = segs((0, 5, "Ranbir talks"), (5, 3, "Will you get married?"), (8, 5, "I don't see it."))
+    s += segs((13, 5, "I change every year."))
+    labels = [G, G, N, N]  # G asks N (the host answers)
+    got = chunker(max_tokens=12).chunk_with_speakers(s, labels, host=N, questions=[(5.0, 8.0, G)])
+    # the guest's run ending in the question shares a chunk with the start of the host's answer
+    assert spans(got)[0] == (0, 2)
+    # later parts of the answer carry the guest's question as context
+    assert got[1].context == "Q (Nikesh Arora): Ranbir talks Will you get married?"
+
+
+def test_with_question_spans_a_host_run_not_among_them_is_not_bound():
+    s = segs((0, 3, "Interesting."), (3, 5, "guest speaks"), (8, 5, "and on"))
+    got = chunker().chunk_with_speakers(s, [N, G, G], host=N, questions=[])
+    # an empty list means "exchanges were built and none is here": no host-rule fallback
+    assert spans(got) == [(0, 0), (1, 2)]
+
+
+def test_without_question_spans_the_host_rule_still_applies():
+    s = segs((0, 3, "So why?"), (3, 5, "because"), (8, 5, "and on"))
+    got = chunker().chunk_with_speakers(s, [N, G, G], host=N)
+    assert spans(got)[0][0] == 0 and spans(got)[0][1] >= 1

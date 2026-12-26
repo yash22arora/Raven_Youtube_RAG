@@ -1,9 +1,13 @@
 # Next steps: checkpoint for whoever picks this up
 
+> **Standing check:** exchanges use the host rules; the LLM labeler is better on recall (99 vs 87
+> right askers) but has 4 wrong askers against 2 and costs about $0.04 an episode. Re-compare at
+> every trigger in `CLAUDE.md` ("Standing decision to re-check"); the next one is the voice check.
+
 **Keep this file current.** Update it at the end of every working session and whenever a step
 is finished, added or re-ordered (see `CLAUDE.md`). Newest state first; delete what's done.
 
-_Last updated: 26 Dec 2026._
+_Last updated: 26 Dec 2026 (evening)._
 
 ## Where things stand
 
@@ -51,11 +55,14 @@ defaults to `auto` (turns_v1 where diarized, else pause_v1); diarizing creates t
      guard reads only the last sentence (Q5), and the scorer needs real overlap. Rejected (cost too
      many right askers): short question → unknown, caption `>>` → unknown. Wrong voices on 1 s
      questions wait for voice-profile checks in 2f+.
-   - **Yash:** `uv run raven speakers exchanges --labeler host && uv run raven bench exchanges`,
-     then `uv run raven speakers exchanges --labeler llm && uv run raven bench exchanges`
-     (about 141 new calls, about $0.05). Paste both tables.
-   - **Agent, then:** decide the default labeler from those numbers; `turns_v1` binds any asker's
-     question (from stored exchanges).
+   - **Done 26 Dec, Exp 7:** host 87 right / 2 wrong (correct recall 0.70); LLM 99 / 4 (0.80),
+     with better precision too. By the Exp 5 bar (wrong <= host) the LLM is not the default yet.
+     **Decided (Yash, 26 Dec): keep host until the voice check.** STANDING: re-run host vs LLM
+     at every trigger in `CLAUDE.md` ("Standing decision to re-check") and report it.
+   - **Done 26 Dec:** `turns_v1` binds questions from the stored exchanges, whoever asked (T3',
+     matched by time). `speakers exchanges` now rebuilds turns_v1 chunks after building.
+   - **Agent, next:** automatic naming v1 (2f+), including a voice-profile check of short
+     guest-asked questions (the remaining wrong askers).
 2. **Agent, automatic naming v1** (`docs/PLAN.md` step 2f+): voice match + name from the
    title / description / intro, unknown when unsure, measured leave-one-out on the 3 episodes.
 3. **Yash:** 2-3 non-Nikhil shows of different formats (co-hosted podcast, panel, third-party

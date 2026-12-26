@@ -245,4 +245,31 @@ turns and the captions.
 - rules: 124 → 108 exchanges, wrong askers 9 → 7, right 70 → 69.
 
 Fewer extra exchanges and fewer wrong askers. R2b changes 141 of the LLM candidates' prompts,
-so the LLM run needs about 141 new calls (about $0.05). Pending: Yash re-runs.
+so the LLM run needs about 141 new calls (about $0.05).
+
+## Exp 7: after R2b and the stricter scorer, end to end (26 Dec 2026)
+
+Yash re-ran both labelers (`bench/results/20261226-160746_exchanges.md`,
+`..._163513_exchanges.md`). The LLM made 141 new calls, $0.048.
+
+| labeler | exchanges | found P / R | asker right / wrong / unknown | asker acc | correct recall |
+|---|---|---|---|---|---|
+| host, before (Exp 5) | 178 | 0.54 / 0.77 | 91 / 5 / 0 | 0.95 | 0.73 |
+| **host** | 145 | 0.61 / 0.72 | 87 / 2 / 0 | **0.98** | 0.70 |
+| llm, before (Exp 5) | 207 | 0.52 / 0.86 | 98 / 9 / 0 | 0.92 | 0.79 |
+| **llm** | 159 | **0.65 / 0.84** | **99** / 4 / 1 | 0.95 | **0.80** |
+
+**What I read from it**
+- **R2b and the strict scorer helped both labelers:** a third fewer extra exchanges, and wrong
+  askers cut by more than half (host 5 → 2, LLM 9 → 4).
+- **The LLM labeler links 12 more questions to the right asker** (99 vs 87, correct recall 0.80
+  vs 0.70). It also has the better precision (0.65 vs 0.61) and the best recall on the
+  compilation (0.78 vs 0.54).
+- **But it still has 2 more wrong askers than the host rules (4 vs 2).** The bar set in Exp 5
+  was that the LLM becomes the default only when its wrong askers are no higher than the host
+  rules', and that bar isn't met. I'm not moving it.
+- **What's left is mostly the wrong voice on 1 s questions.** The plan is a voice-profile check
+  of short guest-asked questions in 2f+ (automatic naming), which builds the profile matching
+  anyway.
+- **What a wrong asker costs:** answers are always credited to the diarized speaker of the answer
+  turn, so a wrong asker mislabels who asked a question, never whose claim an answer is.

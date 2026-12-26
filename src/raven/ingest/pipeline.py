@@ -21,7 +21,7 @@ from raven.ingest.chunking import Chunker
 from raven.ingest.chunking.turns import TurnsChunker
 from raven.ingest.clean import clean_segments
 from raven.ingest.types import Segment
-from raven.models import Channel, Transcript, TranscriptChunk, Video
+from raven.models import Channel, ExchangeRow, Transcript, TranscriptChunk, Video
 from raven.speakers.pipeline import (
     named_turns,
     speaker_names_for_span,
@@ -360,8 +360,17 @@ def chunk_videos(
         if turns is None:
             chunks = chunker.chunk(segments)
         else:
+            stored = session.execute(
+                select(ExchangeRow.question_start, ExchangeRow.question_end, ExchangeRow.asker)
+                .where(ExchangeRow.video_id == video.id)
+                .order_by(ExchangeRow.question_start)
+            ).all()
             chunks = chunker.chunk_with_speakers(
-                segments, label_segments(segments, turns), host=video_host(session, video, turns)
+                segments,
+                label_segments(segments, turns),
+                host=video_host(session, video, turns),
+                # T3': the stored exchanges say who asked what; without any, the host rule
+                questions=[tuple(row) for row in stored] or None,
             )
         speaker_context = video_speaker_context(session, video.id)  # None: not diarized
         chapters = [Chapter.from_dict(d) for d in video.chapters] if video.chapters else []

@@ -1018,6 +1018,7 @@ def test_cli_exchanges_rebuilds_and_shows(db_session, tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     assert result.output == (
         "videos=1 exchanges=1 labeler=host\n"
+        "turns_v1 chunks rebuilt: 1\n"
         "WTF with a guest\n"
         "  00:00-01:00  Q 00:00-00:40  Nikhil Kamath -> SPEAKER_01  [qa]\n"
     )
@@ -1168,3 +1169,25 @@ def test_cli_export_turns_writes_turns_names_and_the_llm_cache(db_session, tmp_p
     assert len(data["turns_raw"]) == 4
     cache = (tmp_path / "out" / "llm_cache.jsonl").read_text().splitlines()
     assert json.loads(cache[0])["answer"] == {"question": True}
+
+
+def test_turns_v1_binds_a_guest_question_from_the_stored_exchanges(db_session, tmp_path):
+    video = _talk_video(db_session, tmp_path)
+
+    def guest_asks(system, user):
+        q = "Because it was time." in user.split("Turn to judge")[1]
+        return {"question": q, "kind": "qa" if q else "none", "confidence": 0.9}
+
+    build_exchanges(db_session, labeler="llm", model=guest_asks)
+    rows = db_session.scalars(select(ExchangeRow).where(ExchangeRow.video_id == video.id)).all()
+    assert [(r.asker, r.answerers) for r in rows] == [("SPEAKER_01", ["SPEAKER_00"])]
+
+    chunk_videos(db_session, make_chunker("turns_v1", count_tokens=word_count), rechunk=True)
+
+    chunks = db_session.scalars(
+        select(TranscriptChunk)
+        .where(TranscriptChunk.video_id == video.id, TranscriptChunk.chunker == "turns_v1")
+        .order_by(TranscriptChunk.start_seconds)
+    ).all()
+    # SPEAKER_01's question run shares a chunk with SPEAKER_00's reply (T3')
+    assert any("Because it was time." in c.text and "Thanks for that." in c.text for c in chunks)

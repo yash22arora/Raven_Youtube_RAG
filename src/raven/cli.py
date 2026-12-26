@@ -43,6 +43,7 @@ from raven.speakers.pipeline import (
     name_from_reference,
     profile_consistency,
     rebuild_voice_profiles,
+    refresh_turns_chunks,
 )
 from raven.speakers.reference import ReferenceFileError, load_reference
 from raven.speakers.turns import MERGE_GAP_SECONDS
@@ -546,6 +547,11 @@ def speakers_exchanges(
             model = DBCachedJSON(OpenAIJSON(), session)
         r = build_exchanges(session, video_ids=ids, labeler=labeler, model=model)
         typer.echo(f"videos={r.videos} exchanges={r.exchanges} labeler={labeler}")
+        # turns_v1 binds each stored question to its answer (T3'), so its chunks follow
+        diarized = ids or list(session.scalars(select(Diarization.video_id)))
+        rechunked = sum(refresh_turns_chunks(session, vid) for vid in diarized)
+        session.commit()
+        typer.echo(f"turns_v1 chunks rebuilt: {rechunked}")
         if model is not None:
             cost = cost_usd(model.model, model.usage)
             typer.echo(

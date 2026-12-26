@@ -58,3 +58,24 @@ to update for each kind of change. A change is not done until its skill is curre
   steps, open decisions). Update it at the end of every session and whenever a step is done,
   added or re-ordered, so another agent can resume from it alone.
 
+
+## Standing decision to re-check: question labeler (host rules vs LLM)
+
+Exchanges are built with the **host rules** (`question_labeler = "host"`), decided by Yash on
+26 Dec 2026. The **LLM labeler** is ready and better on coverage, but not yet on credibility:
+
+| labeler (3 annotated episodes, pyannote turns) | asker right / wrong | correct recall | precision | cost |
+|---|---|---|---|---|
+| host | 87 / 2 | 0.70 | 0.61 | free |
+| llm (gpt-4.1-mini, prompt v1 + Q5 guard) | 99 / 4 | 0.80 | 0.65 | ~$0.04 per episode uncached |
+
+Switch rule: the LLM becomes the default only when its wrong askers are no higher than the host
+rules' on the same gold, and the extra recall is worth its cost at the channel count we ingest
+(LLM answers are cached, so a re-run costs only for changed prompts). **Re-run both and compare
+(`speakers exchanges --labeler host|llm` + `bench exchanges`, log in
+`docs/experiments/questions.md`) whenever any of these changes:**
+- the voice check of short questions lands (2f+ automatic naming): the expected trigger
+- new annotated shows (non-Nikhil formats) are added to `bench/diarization/`
+- the question prompt, `question_model`, candidate rules (Q1-Q6) or run rules (R2b, R7) change
+- diarization or naming changes (model, merge gap, profiles)
+Say the result in the reply even when nothing flips.

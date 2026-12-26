@@ -19,6 +19,12 @@ start of another, and a host's question often lands in a different chunk from it
         never shown or quoted. The question is cut to QUESTION_CONTEXT_WORDS words.
     T6. Role voices (narrators) are speakers like any other for cutting, but never hosts and never
         part of an exchange.
+    T3'. With `questions` (the video's stored exchanges: question span + asker, step 2f), the
+        question is whichever run ends with one of those questions (matched by time), whoever
+        asked: a guest's
+        question to the host binds to the host's answer, and the exchange stays open until
+        the asker speaks again. Context reads "Q (<asker>): ...". An empty list means no
+        questions here (no host fallback); None falls back to the host rule of T3.
 
 The host comes from raven.speakers.exchanges.pick_host (channel name, else who hands the floor
 over most) unless the caller passes one.
@@ -108,6 +114,7 @@ class TurnsChunker:
         segments: Sequence[Segment],
         labels: Sequence[str | None],
         host: str | None = None,
+        questions: Sequence[tuple[float, float, str]] | None = None,
     ) -> list[Chunk]:
         if len(labels) != len(segments):
             raise ValueError("one label per segment")
@@ -125,25 +132,24 @@ class TurnsChunker:
         # In a question + answer unit, the first chunk holds the question itself (no context).
         units: list[tuple[int, int, _Run | None, bool]] = []  # (..., starts_with_question)
         question: _Run | None = None
+        asker: str | None = None  # who asked the open exchange's question
         k = 0
         while k < len(runs):
             r = runs[k]
             nxt = runs[k + 1] if k + 1 < len(runs) else None
-            if (
-                host is not None
-                and r.speaker == host
-                and self._seconds(segments, r) <= self.max_question_seconds
-                and nxt is not None
-                and nxt.speaker != host
-                and nxt.speaker
+            answered = (
+                nxt is not None
+                and nxt.speaker != r.speaker
+                and bool(nxt.speaker)
                 and not is_role(nxt.speaker)
-            ):
-                question = r
+            )
+            if answered and self._is_question(segments, r, host, questions):
+                question, asker = r, r.speaker
                 units.append((r.first, nxt.last, r, True))  # question + its first answer run
                 k += 2
                 continue
-            if r.speaker == host or is_role(r.speaker):
-                question = None  # the exchange is over (T5, T6)
+            if r.speaker == (asker or host) or is_role(r.speaker):
+                question, asker = None, None  # the exchange is over (T5, T6)
             units.append((r.first, r.last, question, False))
             k += 1
 
@@ -154,10 +160,32 @@ class TurnsChunker:
             for n, (a, b) in enumerate(pause.groups(segments[first : last + 1])):
                 groups.append((first + a, first + b))
                 needs_context = q is not None and not (starts_with_question and n == 0)
-                contexts.append(self._context(segments, q, host) if needs_context else None)
+                contexts.append(
+                    self._context(segments, q, q.speaker if q else host) if needs_context else None
+                )
 
         chunks = build_chunks(segments, groups, self.count_tokens)
         return [replace(c, context=ctx) for c, ctx in zip(chunks, contexts, strict=True)]
+
+    def _is_question(
+        self,
+        segments: Sequence[Segment],
+        r: _Run,
+        host: str | None,
+        questions: Sequence[tuple[float, float, str]] | None,
+    ) -> bool:
+        """T3 (host rule) or T3' (the run ends with a stored question by its speaker)."""
+        if questions is None:
+            return (
+                host is not None
+                and r.speaker == host
+                and self._seconds(segments, r) <= self.max_question_seconds
+            )
+        # matched by time, not name: stored askers can predate a renaming of the voice
+        start, end = segments[r.first].start, segments[r.last].end
+        return any(
+            q_start < end and start - 1.5 <= q_end <= end + 1.5 for q_start, q_end, _ in questions
+        )
 
     @staticmethod
     def _context(segments: Sequence[Segment], q: _Run, host: str | None) -> str:
