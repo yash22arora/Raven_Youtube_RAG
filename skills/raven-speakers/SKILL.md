@@ -54,7 +54,9 @@ uv run raven speakers eval-questions               # 2f: question turns vs gold,
 uv run raven speakers eval-questions --labeler llm # same with the LLM labeler (cached in data/cache/)
 uv run raven speakers exchanges --labeler llm      # exchanges from LLM question labels (anyone asks; llm_cache)
 uv run raven bench exchanges [--show]              # stored exchanges vs gold: asker right / wrong / unknown
-uv run raven speakers export-turns data/turns      # turns, names, chapters + llm_cache as JSON (offline analysis)
+uv run raven speakers export-turns data/turns      # turns, names, voice embeddings, chapters + llm_cache as JSON
+uv run raven speakers eval-naming                  # automatic naming (2f+) leave-one-episode-out vs verified names
+uv run raven speakers auto-name [--video ID] [--apply]  # name unknown voices: voice, then title/description (probable)
 uv run raven speakers rebuild-profiles            # recompute all profiles (run once after this rule changed)
 ```
 

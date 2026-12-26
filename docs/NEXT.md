@@ -61,8 +61,26 @@ defaults to `auto` (turns_v1 where diarized, else pause_v1); diarizing creates t
      at every trigger in `CLAUDE.md` ("Standing decision to re-check") and report it.
    - **Done 26 Dec:** `turns_v1` binds questions from the stored exchanges, whoever asked (T3',
      matched by time). `speakers exchanges` now rebuilds turns_v1 chunks after building.
-   - **Agent, next:** automatic naming v1 (2f+), including a voice-profile check of short
-     guest-asked questions (the remaining wrong askers).
+   - **Agent, next: automatic naming v1 (2f+).** Plan:
+     N1 voice: a label whose embedding matches one person's profile (cosine >= threshold, clear
+     margin over the next person) gets that name, `probable`, method `voice`.
+     N2 metadata: the remaining labels get names proposed from the title / description /
+     chapter titles / intro, matched to the unnamed label that speaks most (an LLM when
+     several), method `llm`.
+     N3 never overwrite `verified`; unsure -> stays unknown and is flagged (UI speaker check).
+     Measured leave-one-episode-out on the 3 annotated episodes: profiles from the other two,
+     name the third, score by speaking time (right / wrong / unnamed). Bar: about 95% right,
+     0 confident wrong. Then the voice check of short questions (Mac-only: embed the clip).
+     **Done 26 Dec, naming Exp 1-2:** leave-one-out 77% of speaking time named right, **0% wrong**,
+     23% unnamed (one-on-one 100%; compilations ~52%, as unnamed guests aren't in their
+     metadata). `raven speakers auto-name [--apply]` writes `probable` names for unknown voices
+     only, never over verified ones, and they never feed voice profiles.
+     **Yash:** `uv run raven speakers auto-name` (dry run; then `--apply` on the videos you want).
+     Ingest the full WTF episodes behind the Stitch'd compilations first: their guests get
+     named from the title, and once verified, the voice profiles name the compilation clips.
+     **Agent, next:** the voice check of short questions (embed a 1-2 s question clip on the Mac,
+     compare it with the asker's and the others' profiles; unknown if it doesn't match), then
+     the standing host-vs-LLM labeler re-check.
 2. **Agent, automatic naming v1** (`docs/PLAN.md` step 2f+): voice match + name from the
    title / description / intro, unknown when unsure, measured leave-one-out on the 3 episodes.
 3. **Yash:** 2-3 non-Nikhil shows of different formats (co-hosted podcast, panel, third-party

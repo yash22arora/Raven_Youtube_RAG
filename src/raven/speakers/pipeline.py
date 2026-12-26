@@ -30,7 +30,7 @@ Rules (the tests check them):
 import logging
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import combinations
 from pathlib import Path
 from typing import Any
@@ -61,6 +61,7 @@ from raven.speakers.exchanges import (
     pick_host,
     speaker_runs,
 )
+from raven.speakers.naming import LabelInfo, label_excerpts, propose_names
 from raven.speakers.questions import (
     exchanges_from_labels,
     find_candidates,
@@ -580,3 +581,94 @@ def name_from_reference(
     build_exchanges(session, video_ids=[video.id], merge_gap=merge_gap)
     refresh_turns_chunks(session, video.id)
     return NamingReport(reference.video_id, named, unmapped, tagged.chunks_tagged)
+
+
+# ---------------------------------------------------------------- automatic naming (2f+)
+
+
+@dataclass(frozen=True, slots=True)
+class AutoNamed:
+    video_id: str
+    label: str
+    name: str
+    method: str
+    confidence: float
+
+
+@dataclass
+class AutoNameReport:
+    videos: int = 0
+    named: list[AutoNamed] = field(default_factory=list)
+
+
+def auto_name_videos(
+    session: Session,
+    video_ids: Sequence[int] | None = None,
+    model: Callable[[str, str], dict] | None = None,
+    apply: bool = True,
+    merge_gap: float = MERGE_GAP_SECONDS,
+) -> AutoNameReport:
+    """Name the unknown voices of diarized videos (raven.speakers.naming N1-N3).
+
+    Only labels still `unknown` are considered; verified and probable names are never changed,
+    and names already used in the video are not given again. Names are written as `probable`
+    with method voice / llm and their confidence. They don't feed voice profiles (only verified
+    names do, V1), so a wrong guess can't spread to other videos by voice. With `apply`, the
+    video's chunk speakers, exchanges and turns_v1 chunks are rebuilt; without it nothing is
+    written (a dry run).
+    """
+    profiles = {
+        p.name: np.asarray(p.voice_embedding, dtype=float)
+        for p in session.scalars(select(Person).where(Person.voice_embedding.is_not(None)))
+        if not is_role(p.name)
+    }
+    query = select(Diarization)
+    if video_ids is not None:
+        query = query.where(Diarization.video_id.in_(video_ids))
+    report = AutoNameReport()
+    for diarization in session.scalars(query).all():
+        video = session.get(Video, diarization.video_id)
+        rows = session.scalars(select(VideoSpeaker).where(VideoSpeaker.video_id == video.id)).all()
+        unknown = [r for r in rows if r.attribution == "unknown"]
+        if not unknown:
+            continue
+        report.videos += 1
+        taken = {r.person.name for r in rows if r.person is not None and r.attribution != "unknown"}
+        excerpts = label_excerpts(
+            _clean_transcript(session, video), video_turns(diarization, merge_gap)
+        )
+        labels = [
+            LabelInfo(r.label, r.speaking_seconds, r.embedding, excerpts.get(r.label, []))
+            for r in unknown
+        ]
+        chapters = [c.get("title", "") for c in (video.chapters or [])]
+        proposals = propose_names(
+            labels,
+            {n: v for n, v in profiles.items() if n not in taken},
+            video.title or "",
+            video.description or "",
+            chapters,
+            model,
+        )
+        by_label = {r.label: r for r in unknown}
+        for label, p in sorted(proposals.items()):
+            if p.name in taken and not is_role(p.name):
+                continue
+            report.named.append(
+                AutoNamed(video.youtube_video_id, label, p.name, p.method, p.confidence)
+            )
+            if apply:
+                person = session.scalar(select(Person).where(Person.name == p.name))
+                if person is None:
+                    person = Person(name=p.name)
+                    session.add(person)
+                    session.flush()
+                row = by_label[label]
+                row.person_id, row.attribution = person.id, "probable"
+                row.method, row.confidence = p.method, p.confidence
+        if apply:
+            session.commit()
+            assign_chunk_speakers(session, video_ids=[video.id], merge_gap=merge_gap)
+            build_exchanges(session, video_ids=[video.id], merge_gap=merge_gap)
+            refresh_turns_chunks(session, video.id)
+    return report

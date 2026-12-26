@@ -605,6 +605,25 @@ def speakers_export_turns(
                 "names": display_names(session, video.id),
                 "turns_named": [t.to_dict() for t in named],
                 "chapters": video.chapters,
+                # per pyannote label: who it is (if named), how sure, and its voice embedding
+                "speakers": [
+                    {
+                        "label": vs.label,
+                        "name": vs.person.name if vs.person else None,
+                        "attribution": vs.attribution,
+                        "method": vs.method,
+                        "confidence": vs.confidence,
+                        "speaking_seconds": vs.speaking_seconds,
+                        "embedding": (
+                            [float(x) for x in vs.embedding] if vs.embedding is not None else None
+                        ),
+                    }
+                    for vs in session.scalars(
+                        select(VideoSpeaker)
+                        .where(VideoSpeaker.video_id == video.id)
+                        .order_by(VideoSpeaker.label)
+                    )
+                ],
             }
             path = out / f"{video.youtube_video_id}.turns.json"
             path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -619,6 +638,86 @@ def speakers_export_turns(
                     + "\n"
                 )
     typer.echo(f"wrote {n} videos to {out} (+ llm_cache.jsonl)")
+
+
+@speakers_app.command("auto-name")
+def speakers_auto_name(
+    video: Annotated[
+        list[str] | None, typer.Option(help="YouTube video id(s); default: all")
+    ] = None,
+    apply: Annotated[bool, typer.Option(help="Write the names (default: just show them)")] = False,
+    llm: Annotated[
+        bool, typer.Option(help="Ask the LLM for voices the profiles can't name")
+    ] = True,
+) -> None:
+    """Name the unknown voices of diarized videos: voice profiles first, then the video's own
+    title / description / chapters via the LLM. Writes `probable` names only with --apply."""
+    from raven.llm import DBCachedJSON, OpenAIJSON, cost_usd
+    from raven.speakers.pipeline import auto_name_videos
+
+    with open_session() as session:
+        ids = _video_db_ids(session, video)
+        model = None
+        if llm:
+            if not get_settings().openai_api_key:
+                raise typer.BadParameter("OPENAI_API_KEY is not set (or pass --no-llm)")
+            model = DBCachedJSON(OpenAIJSON(), session)
+        r = auto_name_videos(session, video_ids=ids, model=model, apply=apply)
+        for n in r.named:
+            typer.echo(f"  {n.video_id}  {n.label} -> {n.name}  ({n.method}, {n.confidence:.2f})")
+        verb = "named" if apply else "would name (dry run; --apply to write)"
+        typer.echo(f"videos={r.videos} {verb} {len(r.named)} voices")
+        if model is not None:
+            session.commit()  # keep the paid answers in llm_cache even on a dry run
+            cost = cost_usd(model.model, model.usage)
+            typer.echo(
+                f"model {model.model}: {model.misses} calls, {model.hits} from cache"
+                + (f", about ${cost:.3f}" if cost is not None else "")
+            )
+
+
+@speakers_app.command("eval-naming")
+def speakers_eval_naming(
+    turns: Annotated[Path, typer.Option(help="Folder written by speakers export-turns")] = Path(
+        "data/turns"
+    ),
+    transcripts: Annotated[
+        Path, typer.Option(help="Folder of exported transcripts (ingest export-transcripts)")
+    ] = Path("data/raw"),
+    llm: Annotated[
+        bool, typer.Option(help="Use the LLM for voices the profiles can't name")
+    ] = True,
+    cache: Annotated[Path, typer.Option(help="LLM answer cache (JSON lines)")] = Path(
+        "data/cache/naming.jsonl"
+    ),
+) -> None:
+    """Score automatic naming (2f+) leave-one-episode-out against verified names. No database."""
+    from datetime import datetime
+
+    from raven.bench.naming import evaluate_naming, render_markdown
+    from raven.llm import FileCachedJSON, OpenAIJSON, cost_usd
+
+    exports = sorted(turns.glob("*.turns.json"))
+    if not exports:
+        raise typer.BadParameter(f"no *.turns.json in {turns}: run speakers export-turns first")
+    model = None
+    if llm:
+        if not get_settings().openai_api_key:
+            raise typer.BadParameter("OPENAI_API_KEY is not set (or pass --no-llm)")
+        model = FileCachedJSON(OpenAIJSON(), cache)
+    ev = evaluate_naming(exports, transcripts, model)
+    cost_line = ""
+    if model is not None:
+        cost = cost_usd(model.model, model.usage)
+        cost_line = f"model {model.model}: {model.misses} calls, {model.hits} from cache" + (
+            f", about ${cost:.3f}" if cost is not None else ""
+        )
+    report = render_markdown(ev, cost_line)
+    typer.echo(report)
+    out = Path("bench/results") / f"{datetime.now():%Y%m%d-%H%M%S}_naming.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(report, encoding="utf-8")
+    typer.echo(f"report: {out}")
 
 
 @speakers_app.command("eval-questions")

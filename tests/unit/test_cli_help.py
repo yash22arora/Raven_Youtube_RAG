@@ -28,6 +28,8 @@ COMMANDS = [
     ["speakers", "rebuild-profiles"],
     ["speakers", "eval-questions"],
     ["speakers", "export-turns"],
+    ["speakers", "eval-naming"],
+    ["speakers", "auto-name"],
     ["bench"],
     ["bench", "chunkers"],
     ["bench", "diarization"],

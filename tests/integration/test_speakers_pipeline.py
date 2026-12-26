@@ -1167,6 +1167,10 @@ def test_cli_export_turns_writes_turns_names_and_the_llm_cache(db_session, tmp_p
     assert data["names"]["SPEAKER_00"] == "Nikhil Kamath"
     assert data["turns_named"][0]["label"] == "Nikhil Kamath"
     assert len(data["turns_raw"]) == 4
+    by_label = {s["label"]: s for s in data["speakers"]}
+    assert by_label["SPEAKER_00"]["name"] == "Nikhil Kamath"
+    assert by_label["SPEAKER_01"]["name"] is None
+    assert by_label["SPEAKER_00"]["speaking_seconds"] > 0
     cache = (tmp_path / "out" / "llm_cache.jsonl").read_text().splitlines()
     assert json.loads(cache[0])["answer"] == {"question": True}
 
@@ -1191,3 +1195,72 @@ def test_turns_v1_binds_a_guest_question_from_the_stored_exchanges(db_session, t
     ).all()
     # SPEAKER_01's question run shares a chunk with SPEAKER_00's reply (T3')
     assert any("Because it was time." in c.text and "Thanks for that." in c.text for c in chunks)
+
+
+# ---------------------------------------------------------------- automatic naming (2f+)
+
+
+def test_auto_name_writes_probable_names_for_unknown_voices_only(db_session, tmp_path):
+    from raven.models import Person
+    from raven.speakers.pipeline import auto_name_videos
+
+    video = _talk_video(db_session, tmp_path)
+    video.title = "Nikhil Kamath x Nikesh Arora"
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath")  # verified, manual
+    rows = {r.label: r for r in db_session.scalars(select(VideoSpeaker))}
+    rows["SPEAKER_00"].embedding = [1.0, 0.0, 0.0]
+    rows["SPEAKER_01"].embedding = [0.0, 1.0, 0.0]
+    db_session.flush()
+    asked = []
+
+    def model(system, user):
+        asked.append(user)
+        return {"SPEAKER_01": {"name": "Nikesh Arora", "confidence": 0.9}}
+
+    report = auto_name_videos(db_session, model=model)
+
+    db_session.expire_all()
+    rows = {r.label: r for r in db_session.scalars(select(VideoSpeaker))}
+    assert (rows["SPEAKER_00"].person.name, rows["SPEAKER_00"].attribution) == (
+        "Nikhil Kamath",
+        "verified",
+    )  # never touched
+    s01 = rows["SPEAKER_01"]
+    assert (s01.person.name, s01.attribution, s01.method, s01.confidence) == (
+        "Nikesh Arora",
+        "probable",
+        "llm",
+        0.9,
+    )
+    assert "SPEAKER_00" not in asked[0]  # verified voices are not asked about
+    # probable names never feed voice profiles (only verified do, V1)
+    nikesh = db_session.scalar(select(Person).where(Person.name == "Nikesh Arora"))
+    assert nikesh.voice_embedding is None
+    assert [(n.label, n.name, n.method) for n in report.named] == [
+        ("SPEAKER_01", "Nikesh Arora", "llm")
+    ]
+
+
+def test_auto_name_dry_run_writes_nothing(db_session, tmp_path):
+    from raven.speakers.pipeline import auto_name_videos
+
+    _talk_video(db_session, tmp_path).title = "Nikhil Kamath x Nikesh Arora"
+    db_session.flush()
+
+    def model(system, user):
+        return {"SPEAKER_01": {"name": "Nikesh Arora", "confidence": 0.9}}
+
+    report = auto_name_videos(db_session, model=model, apply=False)
+
+    assert [n.name for n in report.named] == ["Nikesh Arora"]
+    assert all(r.person_id is None for r in db_session.scalars(select(VideoSpeaker)))
+
+
+def test_cli_auto_name_without_llm_is_a_dry_run_by_default(db_session, tmp_path, monkeypatch):
+    _talk_video(db_session, tmp_path)
+    use_session(monkeypatch, db_session)
+
+    result = CliRunner().invoke(cli.app, ["speakers", "auto-name", "--no-llm"])
+
+    assert result.exit_code == 0, result.output
+    assert "would name (dry run; --apply to write) 0 voices" in result.output
