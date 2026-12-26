@@ -46,15 +46,16 @@ defaults to `auto` (turns_v1 where diarized, else pause_v1); diarizing creates t
    - **Done 26 Dec, questions Exp 5** (end to end on pyannote's turns): LLM recall 0.87 vs 0.77,
      but wrong askers 12 vs 5 (host). Diarization slips on short question turns become wrong
      askers once guests can ask. `question_labeler` stays `host`.
-   - **Done 26 Dec, Exp 5 error review:** 4 scorer artifacts (fixed: best-overlap matching), 5 host
-     questions swallowed into the guest's run, 3 wrong voices on 1-2 s questions.
-   - **Yash:** re-score (free): `uv run raven speakers exchanges --labeler host && uv run raven
-     bench exchanges`, then the same with `--labeler llm`. Export for offline work:
-     `uv run raven speakers export-turns data/turns`.
-   - **Agent, then:** asker confidence from the raw turns + caption `>>` (swallowed questions ->
-     the right voice or unknown; very short questions -> unknown unless clean). Measured on
-     wrong / unknown. Then `turns_v1` binds any asker's question, and we decide the default
-     labeler.
+   - **Done 26 Dec, Exp 5-6:** 3 of the 12 wrong askers were scorer artifacts (fixed); offline
+     review of the other 9 with `export-turns`. Fixed: overlapped speech (R2b), the long-turn
+     guard reads only the last sentence (Q5), and the scorer needs real overlap. Rejected (cost too
+     many right askers): short question → unknown, caption `>>` → unknown. Wrong voices on 1 s
+     questions wait for voice-profile checks in 2f+.
+   - **Yash:** `uv run raven speakers exchanges --labeler host && uv run raven bench exchanges`,
+     then `uv run raven speakers exchanges --labeler llm && uv run raven bench exchanges`
+     (about 141 new calls, about $0.05). Paste both tables.
+   - **Agent, then:** decide the default labeler from those numbers; `turns_v1` binds any asker's
+     question (from stored exchanges).
 2. **Agent, automatic naming v1** (`docs/PLAN.md` step 2f+): voice match + name from the
    title / description / intro, unknown when unsure, measured leave-one-out on the 3 episodes.
 3. **Yash:** 2-3 non-Nikhil shows of different formats (co-hosted podcast, panel, third-party

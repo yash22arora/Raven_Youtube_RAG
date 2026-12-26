@@ -107,3 +107,13 @@ def test_score_exchanges_picks_the_best_matching_exchange_not_the_first():
     exchanges = [(887.0, 907.0, G), (908.0, 909.5, N), (910.0, 917.0, N)]
     s = score_exchanges(exchanges, gold)
     assert (s.asker_right, s.asker_wrong) == (1, 0)
+
+
+def test_a_neighbouring_question_is_not_a_match():
+    from raven.bench.question_turns import score_exchanges
+
+    gold = [{"start": 2313.1, "end": 2326.9, "label": N, "question": True}]
+    # Nikesh's 2 s reply right after Nikhil's question, labelled a follow-up: a separate
+    # (extra) exchange, not Nikhil's question with the wrong asker
+    s = score_exchanges([(2327.1, 2329.5, G)], gold)
+    assert (s.found, s.asker_wrong) == (0, 0)

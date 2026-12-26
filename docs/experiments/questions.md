@@ -207,3 +207,42 @@ labelers; re-running `bench exchanges` costs nothing.
   First I need to measure how many right askers come from turns that short.
 - Both need pyannote's raw turns, so there's now `raven speakers export-turns`. It writes the
   turns, names, chapters and the LLM answer cache to `data/turns/` for offline analysis.
+
+## Exp 6: asker errors on pyannote's turns, worked offline (26 Dec 2026)
+
+**Re-score with the best-overlap scorer** (Yash, `bench/results/20261226-130956_exchanges.md`):
+
+| labeler | asker right / wrong / unknown | correct recall |
+|---|---|---|
+| host | 91 / 5 / 0 | 0.73 |
+| llm | 98 / 9 / 0 | 0.79 |
+
+Three of the 12 wrong askers were scorer artifacts, so they were fixed by the scorer change.
+`speakers export-turns` let me reproduce the LLM result exactly offline (98 / 9 / 0, 207
+exchanges, from the `llm_cache` export), and I read the 9 one by one against pyannote's raw
+turns and the captions.
+
+| cause | cases | fix |
+|---|---|---|
+| **Overlapped speech starts a run.** A 0.1 s laugh from the listener inside the speaker's turn begins the listener's run, which then takes the end of the speaker's question | 5WOTYJKKits 05:05; CoolKWgGMiE 12:53 (and a Badshah run starting at 15:44 inside Diipa's turn) | **R2b:** a turn of 3 s or less lying entirely inside another speaker's turn starts no run |
+| **A long monologue ending with a question it answers itself** ("Then what is the differentiation? The differentiation is solving the unknown problem.") | vPvnzWoK24Q 28:49 | **Q5 tightened:** for runs over 45 s only the last sentence counts |
+| **Scorer:** a guest's 2 s reply right after Nikhil's question was counted as Nikhil's question with a wrong asker | vPvnzWoK24Q 38:33, 43:22 | the question spans must actually overlap |
+| **Wrong voice on a 0.5-1 s question** | 5WOTYJKKits 10:16, 16:12, 20:49 | none cheap; see below |
+| **pyannote gives 5 s of Nikhil to Nilekani** | CoolKWgGMiE 20:02 | none cheap |
+
+**Rules I measured and rejected** (strict scorer, cached labels, so no new calls):
+- **A question shorter than X s → asker unknown.**
+  - At 1.0 s: 95 right / 6 wrong / 4 unknown, against the base 97 / 8 / 0.
+  - At 1.5 s: 90 / 6 / 9, which loses 7 right askers to save 2 wrong.
+- **A caption `>>` in the run's last 6 s → asker unknown:** 83 / 5 / 17. Far too many right
+  askers lost.
+- Short questions are mostly right. The wrong-voice cases need voice evidence, which means
+  checking the short clip against the voice profiles. That belongs with automatic naming
+  (2f+), which builds the matching anyway.
+
+**Effect of R2b without the LLM** (host and rules labelers, offline, strict scorer):
+- host: 115 → 90 exchanges, wrong askers 5 → 4, right unchanged.
+- rules: 124 → 108 exchanges, wrong askers 9 → 7, right 70 → 69.
+
+Fewer extra exchanges and fewer wrong askers. R2b changes 141 of the LLM candidates' prompts,
+so the LLM run needs about 141 new calls (about $0.05). Pending: Yash re-runs.

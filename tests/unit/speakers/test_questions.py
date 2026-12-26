@@ -169,3 +169,14 @@ def test_exchanges_from_labels_use_whoever_asked():
     # exchange starts: the asker is always the speaker of the question run
     assert found[0] == Exchange(0, 34, 0, 4, N, (G,), "qa", "rules", None)
     assert found[1].asker == G and found[1].answerers == (B, N)
+
+
+def test_a_long_turn_ending_in_a_self_answered_question_is_not_a_question():
+    # Q5 looks at the LAST sentence: "Then what is the differentiation? The differentiation is
+    # solving the unknown problem." is a monologue answering itself.
+    turns = [Turn(0, 60, G), Turn(60, 90, N)]
+    segs = [seg("So what is the difference? The difference is the problem.", 0, 60)]
+    segs += [seg("ok", 60, 30)]
+    (c,) = [c for c in find_candidates(turns, segs) if c.speaker == G]
+    always_yes = lambda s, u: {"question": True, "kind": "qa", "confidence": 0.9}  # noqa: E731
+    assert llm_label(c, segs, turns, always_yes).question is False

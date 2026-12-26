@@ -144,10 +144,12 @@ def score_exchanges(
     exchanges: Sequence[tuple[float, float, str]],
     gold_turns: Sequence[dict],
     tolerance: float = 3.0,
+    touch: float = 0.0,
 ) -> ExchangeScore:
     """Match each gold question turn to at most one exchange (question_start, question_end,
-    asker). Eligible: the question spans overlap by at least 1 s, or their ends are within
-    `tolerance`. Among the eligible, the most overlap wins, then the nearest end."""
+    asker). Eligible: the question spans overlap (by more than -`touch` seconds) and either
+    overlap by at least 1 s or end within `tolerance`. Among the eligible, the most overlap
+    wins, then the nearest end. An asker of "unknown" or an unnamed SPEAKER_xx is unknown."""
     gold = sorted((t for t in gold_turns if t.get("question")), key=lambda t: t["start"])
     score = ExchangeScore(gold=len(gold), exchanges=len(exchanges))
     used: set[int] = set()
@@ -158,6 +160,8 @@ def score_exchanges(
                 continue
             overlap = min(qe, g["end"]) - max(qs, g["start"])
             gap = abs(qe - g["end"])
+            if overlap <= -touch:
+                continue  # a neighbouring question, not this one (Exp 5 review)
             if overlap >= 1.0 or gap <= tolerance:
                 key = (max(overlap, 0.0), -gap)
                 if best_key is None or key > best_key:
@@ -170,7 +174,7 @@ def score_exchanges(
         asker = exchanges[best][2]
         if asker == g["label"]:
             score.asker_right += 1
-        elif asker.startswith("SPEAKER_"):
+        elif asker.startswith("SPEAKER_") or asker == "unknown":
             score.asker_unknown += 1
             score.errors.append(("unknown", g["start"], g["end"], g["label"], asker))
         else:

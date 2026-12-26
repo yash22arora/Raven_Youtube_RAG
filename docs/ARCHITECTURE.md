@@ -44,7 +44,7 @@ flowchart TD
         HOST["host per video<br/>channel's own person, else most hand-offs"]
         QTURN["question turns (2f)<br/>hand-offs answered 3 s+ are candidates<br/>LLM labels question + kind from a tagged passage<br/>turns over 45 s need a question ending<br/>(rules = free fallback); asker = diarized speaker"]:::next
         ROLES["roles per voice (2g)<br/>channel_hosts registry, recurrence, behaviour"]:::planned
-        EXCH["exchanges (time-anchored)<br/>question span, asker, answerers, kind<br/>stop at conversation cuts (chapter where the people change)"]
+        EXCH["exchanges (time-anchored)<br/>question span, asker, answerers, kind<br/>stop at conversation cuts (chapter where the people change)<br/>overlapped speech starts no run"]
         TURNS["turns_v1 chunks<br/>speaker change ends a chunk; question + start of answer together;<br/>later parts carry hidden context 'Q (asker): ...'<br/>built on diarize, rebuilt on naming"]
         FACES["faces from video frames (2h)"]:::planned
         AUDIO --> DIAR --> MERGE --> SPK

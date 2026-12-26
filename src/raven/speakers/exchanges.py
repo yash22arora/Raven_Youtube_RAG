@@ -15,6 +15,9 @@ Rules (the tests check each one):
       turns are dropped and end any exchange in progress.
   R2. Interjections: a turn of at most INTERJECTION_SECONDS by someone else, between two turns
       of the same speaker, is absorbed into that speaker's talk ("Hm.", "Right.").
+  R2b. Overlapped speech: a turn of at most NESTED_SECONDS lying entirely inside another
+      speaker's turn (a laugh, a "hmm" over someone still talking) starts no run. Otherwise
+      the listener's run would begin inside the speaker's question and take its words.
   R3. Runs: consecutive turns of the same speaker are one run.
   R4. Host: a speaker whose name appears in one of the `preferred` names (the channel name, e.g.
       "Nikhil Kamath" in "Nikhil Kamath Clips"). Otherwise the speaker who most often hands the
@@ -40,6 +43,7 @@ from raven.speakers.turns import Turn
 
 INTERJECTION_SECONDS = 1.5
 CUT_MIN_SECONDS = 5.0
+NESTED_SECONDS = 3.0
 HANDOFF_MIN_SECONDS = 10.0
 MAX_QUESTION_SECONDS = 45.0
 _ROLE = re.compile(r"narrator", re.IGNORECASE)
@@ -127,6 +131,17 @@ def speaker_runs(
     `keep_short(turn)`: True keeps a short turn that R2 would absorb, e.g. "Why?" read from the
     captions (raven.speakers.questions); without it R2 goes by time alone.
     """
+    turns = list(turns)
+    # R2b: drop short turns that lie inside another speaker's turn (overlapped speech).
+    turns = [
+        t
+        for t in turns
+        if t.end - t.start > NESTED_SECONDS
+        or not any(
+            o.label != t.label and o.start <= t.start and t.end <= o.end and o is not t
+            for o in turns
+        )
+    ]
     items = _segments(turns, cuts)
     # R2: drop short turns sandwiched between two turns of one other speaker.
     kept: list[Turn | None] = []

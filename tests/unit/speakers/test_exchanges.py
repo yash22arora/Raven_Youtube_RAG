@@ -125,3 +125,16 @@ def test_a_chapter_change_with_the_same_people_is_not_a_cut():
 def test_a_turn_across_a_cut_is_split_there():
     runs = speaker_runs([Turn(0, 100, G)], cuts=[40])
     assert runs == [speaker_runs([Turn(0, 40, G)])[0], None, speaker_runs([Turn(40, 100, G)])[0]]
+
+
+def test_a_short_turn_inside_another_speakers_turn_does_not_start_a_run():
+    # R2b: overlapped speech. Badshah laughs (0.1 s) while Nikhil is still asking; without the
+    # rule Badshah's run would start there and swallow the end of Nikhil's question.
+    turns = [Turn(301.8, 307.7, N), Turn(304.5, 304.6, G), Turn(307.7, 340.0, G)]
+    runs = speaker_runs(turns)
+    assert [(r.speaker, r.start) for r in runs] == [(N, 301.8), (G, 307.7)]
+
+
+def test_a_long_overlap_is_still_its_own_run():
+    turns = [Turn(0, 60, N), Turn(10, 20, G), Turn(60, 90, G)]
+    assert [r.speaker for r in speaker_runs(turns)][:2] == [N, G]

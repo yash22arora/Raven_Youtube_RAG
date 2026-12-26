@@ -24,7 +24,8 @@ Rules (the tests check each one):
   Q4. llm_label: the model gets the passage around the turn and answers question / kind /
       confidence; an answer outside the schema is "not a question, unknown confidence".
   Q5. A run longer than MAX_QUESTION_SECONDS (exchanges R6, 45 s) is a question only if its
-      ending reads like one (Q3). Without it the model calls the end of long answers
+      last sentence reads like one (Q3 on that sentence alone: a monologue's "What is X? X
+      is Y." answers itself). Without it the model calls the end of long answers
       "follow_up" whenever someone else then talks (Exp 3). Its confidence is no help there:
       0.85-0.95 on right and wrong answers alike, so it is stored but not used.
   Q6. exchanges_from_labels: every candidate labelled a question is an exchange, asked by the
@@ -201,7 +202,8 @@ def llm_label(
     question, kind, conf = answer.get("question"), answer.get("kind"), answer.get("confidence")
     confidence = float(conf) if isinstance(conf, int | float) else None
     long_turn = candidate.end - candidate.start > MAX_QUESTION_SECONDS
-    if question is True and long_turn and not reads_like_question(candidate.text):  # Q5
+    last = _last_sentences(candidate.text, 1)
+    if question is True and long_turn and not (last and reads_like_question(last[-1])):  # Q5
         return Label(False, "none", "llm", confidence)
     if question is True and kind in KINDS:
         return Label(True, kind, "llm", confidence)
