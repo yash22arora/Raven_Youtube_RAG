@@ -263,20 +263,22 @@ def diarize_videos(
 
 
 def refresh_turns_chunks(session: Session, video_id: int, chunker: Any = None) -> int:
-    """(Re)build a diarized video's turns_v1 chunks; returns chunks made (0 if not diarized).
+    """(Re)build a diarized video's turn-aware chunks (DIARIZED_CHUNKER, turns_v2 since Exp 4);
+    returns chunks made (0 if not diarized).
 
-    turns_v1 is the preferred chunker wherever there are speaker turns (Exp 3), so diarizing a
+    It is the preferred chunker wherever there are speaker turns, so diarizing a
     video creates them, and naming or re-diarizing rebuilds them: the boundaries and the
     "Q (<host>): ..." headers come from the speakers and go stale otherwise. Costs no API call;
     new chunk texts are embedded (through the cache) when the benchmark or retrieval needs them.
     """
+    from raven.ingest.chunking.preferred import DIARIZED_CHUNKER
     from raven.ingest.chunking.registry import make_chunker  # local: ingest imports this module
     from raven.ingest.pipeline import chunk_videos
 
     if session.scalar(select(Diarization.id).where(Diarization.video_id == video_id)) is None:
         return 0
     report = chunk_videos(
-        session, chunker or make_chunker("turns_v1"), rechunk=True, video_ids=[video_id]
+        session, chunker or make_chunker(DIARIZED_CHUNKER), rechunk=True, video_ids=[video_id]
     )
     return report.chunks
 
@@ -335,7 +337,7 @@ def named_turns(
 def video_host(session: Session, video: Video, turns: Sequence[Turn]) -> str | None:
     """The host of this video's conversation: the channel's own person if they speak (e.g.
     "Nikhil Kamath" on "Nikhil Kamath Clips"), else who hands the floor over most (exchanges R4).
-    Used by both the exchanges and the turns_v1 chunker so they agree."""
+    Used by both the exchanges and the turns chunkers so they agree."""
     channel = session.get(Channel, video.channel_id)
     preferred = [channel.name] if channel is not None and channel.name else []
     return pick_host(speaker_runs(turns), preferred)
@@ -592,7 +594,7 @@ def set_speaker_names(
     """Name voices by hand (someone listened): label -> person, `verified`, method `manual`,
     confidence 1.0. Overwrites whatever the label had. Refuses a name already on another
     label of the video, so one person stays one label. Voice profiles of everyone touched are
-    rebuilt (V1: verified names feed them), then the chunk speakers, exchanges and turns_v1."""
+    rebuilt (V1: verified names feed them), then the chunk speakers, exchanges and turns_v2."""
     video = session.scalar(select(Video).where(Video.youtube_video_id == youtube_video_id))
     if video is None:
         raise NamingError(f"video {youtube_video_id!r} is not in the database")
@@ -677,7 +679,7 @@ def auto_name_videos(
     and names already used in the video are not given again. Names are written as `probable`
     with method voice / llm and their confidence. They don't feed voice profiles (only verified
     names do, V1), so a wrong guess can't spread to other videos by voice. With `apply`, the
-    video's chunk speakers, exchanges and turns_v1 chunks are rebuilt; without it nothing is
+    video's chunk speakers, exchanges and turns_v2 chunks are rebuilt; without it nothing is
     written (a dry run).
     """
     profiles = {

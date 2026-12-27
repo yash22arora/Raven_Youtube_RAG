@@ -23,7 +23,7 @@ flowchart TD
         TR["ingest transcripts<br/>captions: manual EN > auto EN > manual HI > auto HI"]
         CHAP["chapters<br/>1. parsed from description  2. YouTube's own via yt-dlp<br/>(3. LLM topics: parked)"]
         CLEAN["clean captions<br/>html, tags, fillers, whitespace<br/>split lines at >> speaker changes"]
-        CHUNK["ingest chunk (auto)<br/>turns_v1 where diarized, else pause_v1<br/>also: time_window_v1, semantic_v1/v2"]
+        CHUNK["ingest chunk (auto)<br/>turns_v2 where diarized, else pause_v1<br/>also: time_window_v1, semantic_v1/v2"]
         TOPICS["topics per chunk<br/>chapters a chunk overlaps by >= 3 s"]
         CH --> DISC --> TR --> CLEAN --> CHUNK --> TOPICS
         TR --> CHAP --> TOPICS
@@ -45,7 +45,7 @@ flowchart TD
         QTURN["question turns (2f)<br/>hand-offs answered 3 s+ are candidates<br/>LLM labels question + kind from a tagged passage<br/>turns over 45 s need a question ending<br/>(rules = free fallback); asker = diarized speaker"]:::next
         ROLES["roles per voice (2g)<br/>channel_hosts registry, recurrence, behaviour"]:::planned
         EXCH["exchanges (time-anchored)<br/>question span, asker, answerers, kind<br/>stop at conversation cuts (chapter where the people change)<br/>overlapped speech starts no run"]
-        TURNS["turns_v1 chunks<br/>speaker change ends a chunk; question + start of answer together<br/>(questions from the stored exchanges: anyone can ask);<br/>later parts carry hidden context 'Q (asker): ...'<br/>rebuilt on diarize, naming, speakers exchanges"]
+        TURNS["turns_v2 chunks (default; turns_v1 kept for comparison)<br/>speaker change ends a chunk; question + start of answer together<br/>(questions from the stored exchanges: anyone can ask;<br/>--turns-questions host = old host rule, experiments only);<br/>later parts carry hidden context 'Q (asker): ...'<br/>rebuilt on diarize, naming, speakers exchanges<br/>turns_v2 = turns_v1 + T7: chunks under 40 tokens join a neighbour"]
         FACES["faces from video frames (2h)"]:::planned
         AUDIO --> DIAR --> MERGE --> SPK
         DIAR --> NAME --> SPK
@@ -120,7 +120,7 @@ flowchart TD
 | Discover | `raven.youtube.data_api`, `ingest.pipeline.discover_videos` | `videos` (long uploads only) |
 | Captions | `raven.youtube.transcripts`, `ingest.pipeline.fetch_transcripts` | `transcripts.segments` (raw, never edited) |
 | Chapters | `ingest.chapters`, `youtube.chapters` | `videos.chapters`, `chapters_source` |
-| Clean + chunk | `ingest.clean`, `ingest.chunking.*`; `chunking.preferred` picks turns_v1 (diarized) else pause_v1 | `transcript_chunks` per chunker |
+| Clean + chunk | `ingest.clean`, `ingest.chunking.*`; `chunking.preferred` picks turns_v2 (diarized) else pause_v1 | `transcript_chunks` per chunker |
 | Audio + diarize | `youtube.audio`, `speakers.diarize`, `speakers.pipeline` | `diarizations`, `video_speakers` |
 | Names | `speakers.reference`, `speakers.evaluate`, `speakers.pipeline.name_from_reference`, `set_speaker_names` | `video_speakers.person_id`, `people.voice_embedding` |
 | Structure | `speakers.turns`, `speakers.exchanges`, `speakers.questions` (candidates, rule / LLM labels), `llm` | `exchanges` (+ `source`, `confidence`), `llm_cache`, chunk `speakers` |

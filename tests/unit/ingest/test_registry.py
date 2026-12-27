@@ -14,6 +14,7 @@ from raven.ingest.types import word_count
         ("semantic_v1", SemanticChunker),
         ("semantic_v2", SemanticChunker),
         ("turns_v1", TurnsChunker),
+        ("turns_v2", TurnsChunker),
     ],
 )
 def test_builds_right_class(name: str, cls: type) -> None:
@@ -25,7 +26,20 @@ def test_builds_right_class(name: str, cls: type) -> None:
 
 
 def test_names_constant_matches() -> None:
-    assert CHUNKER_NAMES == ("time_window_v1", "pause_v1", "semantic_v1", "semantic_v2", "turns_v1")
+    assert CHUNKER_NAMES == (
+        "time_window_v1",
+        "pause_v1",
+        "semantic_v1",
+        "semantic_v2",
+        "turns_v1",
+        "turns_v2",
+    )
+
+
+def test_turns_v2_is_turns_v1_plus_tiny_chunk_joining() -> None:
+    v1, v2 = make_chunker("turns_v1"), make_chunker("turns_v2")
+    assert (v1.min_tokens, v2.min_tokens) == (0, 40)
+    assert (v1.max_tokens, v1.pause_seconds) == (v2.max_tokens, v2.pause_seconds)
 
 
 def test_defaults() -> None:

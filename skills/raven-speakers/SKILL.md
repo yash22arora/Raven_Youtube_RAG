@@ -43,7 +43,7 @@ uv run raven bench diarization                                                 #
 against the reference, maps each label to the person it matches best, stores
 `verified` / `manual` with confidence = that person's coverage, rebuilds each touched person's
 voice profile, re-tags the chunks, rebuilds the video's exchanges and re-chunks its existing
-`turns_v1` chunks (their boundaries and `Q (<asker>): ...` headers come from the speakers;
+`turns_v2` chunks (their boundaries and `Q (<asker>): ...` headers come from the speakers;
 `diarize` does the same). No manual `--rechunk` needed.
 
 ### Exchanges and voice profiles
@@ -70,10 +70,10 @@ the floor to a long answer. Check `--show`: every `Q` line should read `<host> -
 guest appears as the asker, the host rule is wrong for that video.
 
 After a change to the exchange or host rules, refresh both outputs:
-`uv run raven speakers exchanges` and `uv run raven ingest chunk --chunker turns_v1 --rechunk`.
-Diarizing, naming, or `speakers exchanges` (re)builds `turns_v1` chunks by itself; they bind
+`uv run raven speakers exchanges` and `uv run raven ingest chunk --chunker turns_v2 --rechunk`.
+Diarizing, naming, or `speakers exchanges` (re)builds `turns_v2` chunks by itself; they bind
 the stored exchanges' questions to their answers, whoever asked. So a manual re-chunk is only needed
-after a rule change. Retrieval prefers `turns_v1` for diarized videos and `pause_v1` elsewhere
+after a rule change. Retrieval prefers `turns_v2` for diarized videos and `pause_v1` elsewhere
 (`raven.ingest.chunking.preferred`).
 
 ## Rules that matter

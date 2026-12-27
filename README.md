@@ -76,7 +76,7 @@ uv run raven speakers exchanges --show          # who asked what, who answered (
 uv run raven speakers profiles                  # voice profile consistency
 uv run raven speakers eval-questions --labeler llm   # question turns vs the annotated episodes (2f)
 uv run raven speakers rebuild-profiles          # recompute profiles (narrators get none)
-uv run raven ingest chunk                       # auto: turns_v1 where diarized, else pause_v1 (diarize/name build turns_v1 themselves)
+uv run raven ingest chunk                       # auto: turns_v2 where diarized, else pause_v1 (diarize/name build turns_v2 themselves)
 ```
 
 ## Chunking benchmark

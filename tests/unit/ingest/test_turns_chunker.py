@@ -117,3 +117,66 @@ def test_without_question_spans_the_host_rule_still_applies():
     s = segs((0, 3, "So why?"), (3, 5, "because"), (8, 5, "and on"))
     got = chunker().chunk_with_speakers(s, [N, G, G], host=N)
     assert spans(got)[0][0] == 0 and spans(got)[0][1] >= 1
+
+
+# T7 (turns_v2): tiny chunks join a neighbour
+
+R = "Ranbir Kapoor"
+
+
+def test_a_tiny_guest_question_joins_the_hosts_answer_and_drops_the_old_context():
+    words = " ".join(["word"] * 12)
+    s = segs(
+        (0, 4, "does that change?"),
+        (4, 5, f"family {words}"),
+        (9, 3, "will you get married though?"),
+        (12, 5, f"no intent {words}"),
+    )
+    labels = [N, R, R, N]
+
+    def holding(chunks, seg):
+        return next(c for c in chunks if c.first_segment <= seg <= c.last_segment)
+
+    v1 = chunker(max_tokens=16).chunk_with_speakers(s, labels, host=N)
+    q = holding(v1, 2)
+    assert (q.first_segment, q.last_segment) == (2, 2)  # the question stands alone
+    assert q.context == "Q (Nikhil Kamath): does that change?"  # under the wrong question
+
+    v2 = chunker(max_tokens=16, min_tokens=8).chunk_with_speakers(s, labels, host=N)
+    q = holding(v2, 2)
+    assert (q.first_segment, q.last_segment) == (2, 3)  # Ranbir's question + Nikhil's answer
+    assert q.context is None
+
+
+def test_a_tiny_chunk_never_joins_across_a_hard_gap_or_past_the_limit():
+    words = " ".join(["word"] * 12)
+    s = segs((0, 2, "right?"), (20, 5, f"later {words}"))
+    got = chunker(min_tokens=8).chunk_with_speakers(s, [R, N], host=N)
+    assert spans(got) == [(0, 0), (1, 1)]  # 18 s apart: stays alone
+
+    big = " ".join(["word"] * 49)
+    s = segs((0, 2, "right?"), (2, 5, big))
+    got = chunker(min_tokens=8).chunk_with_speakers(s, [R, N], host=N)
+    assert spans(got) == [(0, 1)]  # 50 tokens <= 50 + 8
+    s = segs((0, 2, "so right then?"), (2, 5, big + " more more more more more more"))
+    got = chunker(min_tokens=4).chunk_with_speakers(s, [R, N], host=N)
+    assert spans(got) == [(0, 0), (1, 1)]  # would exceed max_tokens + min_tokens
+
+
+def test_a_tiny_last_chunk_joins_the_previous_one():
+    words = " ".join(["word"] * 12)
+    s = segs((0, 5, f"a long answer {words}"), (5, 2, "yeah."))
+    got = chunker(min_tokens=8).chunk_with_speakers(s, [G, N], host=N)
+    assert spans(got) == [(0, 1)]
+
+
+def test_a_tiny_question_joined_forward_drops_a_context_that_only_repeats_it():
+    words = " ".join(["word"] * 12)
+    s = segs(
+        (0, 4, "does that change?"),
+        (4, 5, f"family {words}"),
+        (9, 3, "will you get married though?"),
+        (12, 5, f"no intent {words}"),
+    )
+    got = chunker(max_tokens=18, min_tokens=8).chunk_with_speakers(s, [N, R, R, N], host=N)
+    assert (got[0].first_segment, got[0].context) == (0, None)  # starts with its own question

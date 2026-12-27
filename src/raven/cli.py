@@ -229,11 +229,17 @@ def ingest_transcripts(
 def ingest_chunk(
     chunker: str = typer.Option(
         "auto",
-        help=f"auto (turns_v1 where diarized, else pause_v1) or one of: {', '.join(CHUNKER_NAMES)}",
+        help=f"auto (turns_v2 where diarized, else pause_v1) or one of: {', '.join(CHUNKER_NAMES)}",
     ),
     rechunk: bool = typer.Option(False, help="Replace existing chunks from this chunker"),
+    turns_questions: str = typer.Option(
+        "stored",
+        help="turns chunkers' questions: stored exchanges (T3', default) or host (T3; experiments)",
+    ),
 ) -> None:
     """Clean transcripts and split them into chunks with the chosen strategy."""
+    if turns_questions not in ("stored", "host"):
+        raise typer.BadParameter("--turns-questions must be stored or host")
     if chunker == "auto":
         from raven.ingest.chunking.preferred import DIARIZED_CHUNKER, FALLBACK_CHUNKER
 
@@ -245,7 +251,13 @@ def ingest_chunk(
                 (DIARIZED_CHUNKER, [v for v in videos if v in diarized]),
                 (FALLBACK_CHUNKER, [v for v in videos if v not in diarized]),
             ):
-                r = chunk_videos(session, make_chunker(name), rechunk=rechunk, video_ids=ids)
+                r = chunk_videos(
+                    session,
+                    make_chunker(name),
+                    rechunk=rechunk,
+                    video_ids=ids,
+                    turns_questions=turns_questions,
+                )
                 parts.append(f"{name}: {len(ids)} videos, {r.chunks} new chunks")
         typer.echo("chunked " + "; ".join(parts))
         return
@@ -257,7 +269,12 @@ def ingest_chunk(
 
             # Cached: re-chunking or tuning only pays OpenAI for texts never embedded before.
             embed = CachedEmbedder(OpenAIEmbedder(), PostgresEmbeddingStore(session))
-        r = chunk_videos(session, make_chunker(chunker, embed=embed), rechunk=rechunk)
+        r = chunk_videos(
+            session,
+            make_chunker(chunker, embed=embed),
+            rechunk=rechunk,
+            turns_questions=turns_questions,
+        )
     typer.echo(f"chunked {r.videos} videos into {r.chunks} chunks ({chunker})")
     if embed is not None:
         typer.echo(f"embeddings: {embed.hits} from cache, {embed.misses} new (paid)")
@@ -547,11 +564,11 @@ def speakers_exchanges(
             model = DBCachedJSON(OpenAIJSON(), session)
         r = build_exchanges(session, video_ids=ids, labeler=labeler, model=model)
         typer.echo(f"videos={r.videos} exchanges={r.exchanges} labeler={labeler}")
-        # turns_v1 binds each stored question to its answer (T3'), so its chunks follow
+        # the turns chunker binds each stored question to its answer (T3'), so its chunks follow
         diarized = ids or list(session.scalars(select(Diarization.video_id)))
         rechunked = sum(refresh_turns_chunks(session, vid) for vid in diarized)
         session.commit()
-        typer.echo(f"turns_v1 chunks rebuilt: {rechunked}")
+        typer.echo(f"turns_v2 chunks rebuilt: {rechunked}")
         if model is not None:
             cost = cost_usd(model.model, model.usage)
             typer.echo(
@@ -691,7 +708,7 @@ def speakers_set_name(
     ],
 ) -> None:
     """Name voices by hand after listening: `verified`, so they feed voice profiles. Rebuilds the
-    video's chunk speakers, exchanges and turns_v1 chunks."""
+    video's chunk speakers, exchanges and turns_v2 chunks."""
     from raven.speakers.pipeline import NamingError, set_speaker_names
 
     pairs: dict[str, str] = {}
@@ -710,7 +727,7 @@ def speakers_set_name(
             raise typer.Exit(1) from exc
     for n in named:
         typer.echo(f"  {video}  {n.label} -> {n.name}  (verified)")
-    typer.echo(f"named {len(named)} voices; chunk speakers, exchanges and turns_v1 rebuilt")
+    typer.echo(f"named {len(named)} voices; chunk speakers, exchanges and turns_v2 rebuilt")
 
 
 @speakers_app.command("eval-naming")

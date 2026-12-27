@@ -13,6 +13,13 @@ description: Run and interpret Raven's chunking benchmark (golden time-range que
    from the named diarization turns); it shows as the last column of the main table.
 2. Run: `scripts/run.sh` (= `uv run raven bench chunkers`; options pass through, e.g.
    `--chunker pause_v1 --chunker turns_v1 --k 5 --budget 800`).
+   To test where `turns_v1` takes its questions from, rechunk it with
+   `uv run raven ingest chunk --chunker turns_v1 --rechunk --turns-questions host` (T3 host rule
+   instead of the stored exchanges), bench, then rechunk without the flag to restore.
+   `turns_v2` = turns_v1 + T7 (chunks under 40 tokens join a neighbour); build it with
+   `uv run raven ingest chunk --chunker turns_v2`. Since Exp 4 turns_v2 is the default for
+   diarized videos and what diarizing / naming refresh; to compare against turns_v1, rebuild it
+   first with `--chunker turns_v1 --rechunk`.
    A chunk with a `context` (`turns_v1`) is embedded as `context + blank line + text`; `text`
    stays the quote, and token counts / budgets count `text` only.
    Embeddings are cached; a re-run on the same chunks and questions costs nothing.
@@ -34,5 +41,6 @@ flatters big ones. The headline metrics are **coverage@budget** (same token budg
 ## Current state
 
 Golden set v2: 31 questions, 52 ranges, 23 videos (finance monologues). Winner: `pause_v1`
-(Exp 2). The turn-aware chunker (`turns_v1`, Phase 2e) is built; it needs diarized, named videos
+(Exp 2). Podcasts: `turns_v2` is the default for diarized videos (Exp 4: retrieval ties with
+pause_v1 and turns_v1 on 27 questions; better attribution). The turn-aware chunker (`turns_v1`, Phase 2e) is built; it needs diarized, named videos
 and new podcast questions (who said what, question + answer) before it can be compared.

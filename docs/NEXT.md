@@ -95,7 +95,25 @@ defaults to `auto` (turns_v1 where diarized, else pause_v1); diarizing creates t
      Tanmay / Aprameya need ears. Fixed: voice-named labels no longer tie a link; self-intro
      regex case bug. Yash by ear: SPEAKER_04 Tanmay Bhat, SPEAKER_02 Aprameya (all 4 model
      guesses right). New `speakers set-name --video ID LABEL=NAME ...` names voices by ear
-     (verified, feeds voice profiles). **Yash:** set-name the panel. **Proposed:** an org link (quoted line + description) for unpunctuated
+     (verified, feeds voice profiles). **Yash:** set-name the panel.
+   - **28 Dec, next: chunking Exp 4** (turns_v1 slipped from hit@5 0.926 to 0.815 after Exp 3).
+     `ingest chunk --turns-questions host` rebuilds turns_v1 with the old host rule for an A/B.
+     A/B done: identical hit/recall, so not T3' vs host rule, not the `>>` split; 3 marginal
+     flips on 27 questions, plus a guest question inheriting the previous host question as
+     context. Test C (LLM labeler) = baseline, 0.778: no fix. Cause found: tiny question-only
+     chunks (hubs, hollow hits, wrong context), multiplying with every new episode. **Built
+     `turns_v2`** (T7: chunks under 40 tokens join a neighbour). **Yash:** `ingest chunk
+     --chunker turns_v2`, bench pause_v1 / turns_v1 / turns_v2; if turns_v2 wins, it becomes
+     DIARIZED_CHUNKER (and what diarize / naming / exchanges rebuild).
+     **Result (28 Dec):** three-way tie on hit@5 (0.815), bootstrap CIs all span zero; the
+     27-question set can't separate chunkers. turns_v2 drops the hollow Badshah hit (1 -> 37)
+     and removes wrong contexts and hub chunks at equal purity. **Proposed:** turns_v2 as the
+     diarized default; grow the podcast set (new episodes, qa answer-start ranges); BM25 leg
+     and `get_exchange` in Phase 3 for one-line facts and reversed-role questions.
+     **Decided 28 Dec: turns_v2 is the diarized default.** Next: podcast question set v2
+     (drafted from the new episodes, Yash checks the gold ranges).
+     Then, in order: voice check of short questions -> standing host-vs-LLM re-check ->
+     crosstalk rule -> 2g roles -> Phase 3 agent. **Proposed:** an org link (quoted line + description) for unpunctuated
      captions.
      **Agent, next:** the voice check of short questions (embed a 1-2 s question clip on the Mac,
      compare it with the asker's and the others' profiles; unknown if it doesn't match), then

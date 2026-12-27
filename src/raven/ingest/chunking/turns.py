@@ -1,4 +1,4 @@
-"""turns_v1: chunks that follow who is speaking.
+"""turns_v1 / turns_v2: chunks that follow who is speaking.
 
 pause_v1 cuts at pauses and token limits, so one chunk can hold the end of one interview and the
 start of another, and a host's question often lands in a different chunk from its answer
@@ -25,6 +25,15 @@ start of another, and a host's question often lands in a different chunk from it
         question to the host binds to the host's answer, and the exchange stays open until
         the asker speaks again. Context reads "Q (<asker>): ...". An empty list means no
         questions here (no host fallback); None falls back to the host rule of T3.
+
+    T7 (turns_v2 only, `min_tokens`). A chunk under `min_tokens` doesn't stand alone: it joins
+        the next chunk when no hard gap separates them and the result fits in max_tokens +
+        min_tokens, else the previous one. The joined chunk keeps the context of the chunk that
+        was not tiny (none if that context only repeats the tiny chunk's own question).
+        Why (chunking Exp 4): 3-5 s chunks holding only a question ("What do you think about
+        relationships?") outranked real answers for unrelated queries, scored hollow hits, and
+        could carry the previous host question as their context; joined forward, a guest's
+        question lands with the host's answer.
 
 The host comes from raven.speakers.exchanges.pick_host (channel name, else who hands the floor
 over most) unless the caller passes one.
@@ -58,6 +67,7 @@ class TurnsChunker:
     max_question_seconds: float = MAX_QUESTION_SECONDS
     count_tokens: TokenCounter = field(default=word_count, repr=False)
     name: str = "turns_v1"
+    min_tokens: int = 0  # T7; 0 = off (turns_v1)
 
     def _pause(self) -> PauseChunker:
         return PauseChunker(
@@ -164,8 +174,47 @@ class TurnsChunker:
                     self._context(segments, q, q.speaker if q else host) if needs_context else None
                 )
 
+        if self.min_tokens > 0:
+            groups, contexts = self._join_tiny(segments, groups, contexts)
         chunks = build_chunks(segments, groups, self.count_tokens)
         return [replace(c, context=ctx) for c, ctx in zip(chunks, contexts, strict=True)]
+
+    def _join_tiny(
+        self,
+        segments: Sequence[Segment],
+        groups: list[tuple[int, int]],
+        contexts: list[str | None],
+    ) -> tuple[list[tuple[int, int]], list[str | None]]:
+        """T7: fold every chunk under min_tokens into its next (else previous) neighbour."""
+
+        def tokens(a: int, b: int) -> int:
+            return self.count_tokens(" ".join(s.text for s in segments[a : b + 1]))
+
+        def joinable(left: tuple[int, int], right: tuple[int, int]) -> bool:
+            gap = segments[right[0]].start - segments[left[1]].end
+            fits = tokens(left[0], right[1]) <= self.max_tokens + self.min_tokens
+            return gap < self.hard_gap_seconds and fits
+
+        groups, contexts = list(groups), list(contexts)
+        i = 0
+        while i < len(groups):
+            if len(groups) == 1 or tokens(*groups[i]) >= self.min_tokens:
+                i += 1
+                continue
+            if i + 1 < len(groups) and joinable(groups[i], groups[i + 1]):
+                tiny = " ".join(x.text for x in segments[groups[i][0] : groups[i][1] + 1])
+                ctx = contexts[i + 1]
+                if ctx is not None and tiny in ctx:
+                    ctx = None  # the question it repeats is now in the chunk itself
+                groups[i : i + 2] = [(groups[i][0], groups[i + 1][1])]
+                contexts[i : i + 2] = [ctx]
+                continue  # the joined chunk is checked again
+            if i > 0 and joinable(groups[i - 1], groups[i]):
+                groups[i - 1 : i + 1] = [(groups[i - 1][0], groups[i][1])]
+                contexts[i - 1 : i + 1] = [contexts[i - 1]]
+                continue
+            i += 1  # nothing it can join: it stays
+        return groups, contexts
 
     def _is_question(
         self,

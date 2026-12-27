@@ -82,7 +82,7 @@ Credibility means every quoted word is credited to the person who actually said 
   only that voice speaks (YouTube embed with start/end). It asks in a modal "who is this?",
   offering the proposed name, the episode's other people, "someone else (type a name)" and
   "not sure". Saving goes through the normal naming path: the label becomes `verified` with
-  method `manual`, the person's voice profile updates, and the video's exchanges, `turns_v1`
+  method `manual`, the person's voice profile updates, and the video's exchanges, `turns_v2`
   chunks and chunk speakers are rebuilt, so one answer fixes every chunk of that voice in that
   episode. "Not sure" keeps it `unknown`.
   - **Pick the clip carefully:** the label's longest turn with no overlapping speech, avoiding

@@ -1,6 +1,6 @@
 ---
 name: raven-ingest
-description: Run Raven's Phase 1 ingestion: add YouTube channels, discover long videos, fetch captions (and YouTube chapters), chunk (turns_v1 where diarized, else pause_v1), attach chapter topics, check stats. Use when adding channels or videos to the corpus, or refreshing it.
+description: Run Raven's Phase 1 ingestion: add YouTube channels, discover long videos, fetch captions (and YouTube chapters), chunk (turns_v2 where diarized, else pause_v1), attach chapter topics, check stats. Use when adding channels or videos to the corpus, or refreshing it.
 ---
 
 # Raven ingestion
@@ -13,7 +13,7 @@ Order matters; every step is idempotent and commits per video, so re-running is 
 uv run raven channels add @handle [@handle2 ...]       # 1. register channels (handle or UC... id)
 uv run raven ingest discover --max-videos 20           # 2. newest LONG videos per channel (Shorts skipped)
 uv run raven ingest transcripts --limit 10             # 3. captions + YouTube chapters (yt-dlp) for new videos
-uv run raven ingest chunk                              # 4. chunk: auto = turns_v1 where diarized, else pause_v1
+uv run raven ingest chunk                              # 4. chunk: auto = turns_v2 where diarized, else pause_v1
 uv run raven ingest chapters --fetch-missing --show    # 5. chapters -> chunk topics (asks YouTube for missing ones)
 uv run raven ingest stats                              # 6. check counts per channel and chunker
 ```
@@ -31,11 +31,12 @@ uv run raven ingest stats                              # 6. check counts per cha
 - Cleaning splits caption lines at `>>` speaker changes (auto captions). After a cleaning change,
   re-chunk (`ingest chunk --rechunk`, plus `--chunker pause_v1 --rechunk` for the benchmark).
 - Chunkers: `time_window_v1`, `pause_v1` (default without diarization), `semantic_v1`,
-  `semantic_v2`, `turns_v1` (default for diarized videos; Exp 3). `--chunker auto` (the default)
-  picks per video; diarizing a video creates its `turns_v1` chunks on its own.
-- **`turns_v1` follows who is speaking** and needs a diarization (`raven-speakers`; name the
+  `semantic_v2`, `turns_v1`, `turns_v2` (default for diarized videos; Exp 4: turns_v1 + tiny
+  chunks join a neighbour). `--chunker auto` (the default) picks per video; diarizing a video
+  creates its `turns_v2` chunks on its own.
+- **`turns_v1` / `turns_v2` follow who is speaking** and needs a diarization (`raven-speakers`; name the
   voices first so headers carry names). A video without one falls back to plain pause rules
-  (no overlap). Videos that already have `turns_v1` chunks are skipped: after diarizing or naming,
+  (no overlap). Videos that already have `turns_v2` chunks are skipped: after diarizing or naming,
   re-run with `--rechunk`. Later parts of a long answer get `context` = `Q (asker): question`,
   which is embedded with the chunk but never shown or quoted.
 - Chapter priority: description first, then YouTube's own chapters (`chapters_source`:

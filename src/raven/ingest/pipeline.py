@@ -324,6 +324,7 @@ def chunk_videos(
     clean: CleanFn = clean_segments,
     rechunk: bool = False,
     video_ids: Sequence[int] | None = None,
+    turns_questions: str = "stored",
 ) -> ChunkReport:
     """Chunk every video that has a transcript, one commit per video.
 
@@ -332,8 +333,11 @@ def chunk_videos(
     `video_ids` are database ids (videos.id), not YouTube ids.
 
     A TurnsChunker also gets one speaker per caption segment when the video is diarized; without
-    a diarization it falls back to its plain pause rules.
+    a diarization it falls back to its plain pause rules. Its questions come from the stored
+    exchanges (T3', `turns_questions="stored"`) or, for experiments, the host rule (T3, "host").
     """
+    if turns_questions not in ("stored", "host"):
+        raise ValueError(f"turns_questions must be stored or host, not {turns_questions!r}")
     query = select(Video).where(Video.id.in_(select(Transcript.video_id))).order_by(Video.id)
     if video_ids is not None:
         query = query.where(Video.id.in_(video_ids))
@@ -370,7 +374,9 @@ def chunk_videos(
                 label_segments(segments, turns),
                 host=video_host(session, video, turns),
                 # T3': the stored exchanges say who asked what; without any, the host rule
-                questions=[tuple(row) for row in stored] or None,
+                questions=([tuple(row) for row in stored] or None)
+                if turns_questions == "stored"
+                else None,
             )
         speaker_context = video_speaker_context(session, video.id)  # None: not diarized
         chapters = [Chapter.from_dict(d) for d in video.chapters] if video.chapters else []

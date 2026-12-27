@@ -137,3 +137,175 @@ On the 17 questions both chunkers score, the means are 0.761 and 0.851. The pair
 - 27 questions over 3 episodes, all from Nikhil Kamath's channels; I wrote them before seeing any results.
 - Purity is computed on the first relevant chunk only, from the human reference turns rather than pyannote's.
 - Gold ranges come from the caption line starts, so edges are approximate to about ±2 s; the 3 s minimum overlap absorbs most of that.
+
+## Exp 4: why did `turns_v1` slip after Exp 3? (28 Dec 2026)
+
+**Trigger:** Yash's run of 26 Dec 17:51 (`bench/results/20261226-175135_chunkers.md`), same 27
+podcast questions, k = 5, budget 800:
+
+| chunker | hit@5 | recall@5 | coverage@5 | coverage@800 | purity |
+|---|---|---|---|---|---|
+| pause_v1, Exp 3 | 0.815 | 0.642 | 0.672 | 0.562 | 0.761 |
+| pause_v1, 26 Dec | 0.815 | 0.654 | 0.706 | 0.623 | 0.727 |
+| turns_v1, Exp 3 | 0.926 | 0.738 | 0.715 | 0.630 | 0.852 |
+| turns_v1, 26 Dec | 0.815 | 0.660 | 0.618 | 0.582 | 0.843 |
+
+turns_v1 lost 4 questions (`pod_nilekani_commodity`, `pod_banga_mastercard_code`,
+`pod_klrahul_relationship`, `pod_kamath_marriage_ranbir`) and gained 1
+(`pod_rehman_regulation_reply`). By type it lost on `qa` (hit 0.875 -> 0.625), `number` and `fact`.
+
+**Changes between the two runs:**
+1. captions split at `>>` (cleaning rule 5): moves segment boundaries for both chunkers; pause_v1
+   went *up* on coverage@800 (0.562 -> 0.623), so this alone doesn't explain a turns_v1 drop;
+2. Exp 6 exchange rules (R2b nested turns, Q5 last sentence): change which runs are questions;
+3. T3': turns_v1 takes its questions from the stored exchanges instead of the host rule. A
+   stored question run has no length cap (the host rule capped it), so a long host preamble
+   that ends in a question is glued to the answer's first run;
+4. since then, new episodes ingested (gml71dXrRO0, O7O204wD82s, -HkBwSazZsM): more distractors,
+   for both chunkers alike.
+
+**Test (A/B on the same corpus, the same day):** A = turns_v1 as now (stored questions); B =
+`ingest chunk --chunker turns_v1 --rechunk --turns-questions host` (the Exp 3 host rule). If B
+recovers the 4 questions, T3' is the cause and the fix is in how stored questions group; if not,
+the cause is the `>>` split or the gold ranges, and the 4 questions get a pooling audit.
+
+### Result of the A/B (Yash's runs: `20261228-002004` A, `20261228-002033` B)
+
+| turns_v1 | hit@5 | MRR | recall@5 | MAP@5 | coverage@5 | tokens@5 | coverage@800 | purity |
+|---|---|---|---|---|---|---|---|---|
+| A, stored questions | 0.815 | 0.698 | 0.660 | 0.526 | 0.618 | 820 | 0.582 | 0.843 |
+| B, host rule | 0.815 | 0.678 | 0.660 | 0.507 | 0.618 | 772 | 0.582 | 0.843 |
+
+pause_v1 unchanged in both (0.815 hit@5, 0.623 coverage@800, purity 0.727). A equals the 26 Dec
+run exactly, so the 3 new episodes (868 new embeddings, not 0 as I wrongly expected) took no
+top-5 spot from these questions.
+
+**What this did and didn't test.** The stored exchanges come from the default **host labeler**,
+which only finds host questions, almost the same set as the host rule. So A vs B could barely
+differ: my test didn't isolate "anyone can ask" (T3' with the LLM labeler), which is what
+matters for the reversed-roles question.
+
+**Per question (top-5 ranks, from the JSON reports, Exp 3 -> now):**
+
+| question | Exp 3 | now | what I see in the chunks |
+|---|---|---|---|
+| pod_banga_mastercard_code | 4 | 6 | same chunk span (1376-1435), no context; pushed just out of the top 5 |
+| pod_klrahul_relationship | 3 | 6 | the 343-419 chunk is now split at 404 (342-404 + 404-419) |
+| pod_kamath_marriage_ranbir | 1 | none | the Exp 3 "hit" was a 4 s chunk holding only Ranbir's question ("Will you get married though?"), not Nikhil's answer. Now that chunk carries the *previous* question as context, "Q (Nikhil Kamath): Does that change? ...", which is wrong: Ranbir asks, Nikhil answers, and the answer chunk (1896-1908) has no context |
+| pod_rehman_regulation_reply | 5 | 2 | gained |
+| pod_nilekani_commodity | 1 | 1 | unchanged for turns_v1 (it's in pause_v1's miss list) |
+
+Not the `>>` split: rebuilding these episodes' turns_v1 chunks offline with and without rule 5
+gives the same boundaries in all 4 gold ranges.
+
+**Reading:** the slip is 3 marginal flips on 27 questions (one of them a hollow hit), the same
+size as Exp 3's "win" (3 questions). Neither clears noise; the hit@5 lead in Exp 3 was fragile.
+What holds: turns_v1 purity 0.84 vs 0.73 and about 25% fewer tokens at equal coverage@k.
+The real defect found: under the host labeler, a guest's question gets no binding and can
+inherit the previous host question as its context, which misattributes the question.
+
+**Next test (C):** exchanges with the LLM labeler (anyone asks) on the 3 annotated episodes,
+which rebuilds turns_v1, then bench. Their labels are cached from Exp 5/7, so it should cost
+nothing. Restore with `speakers exchanges --labeler host`.
+
+### Fresh baseline and test C (Yash's runs: `20261228-003453` baseline, `20261228-003504` C)
+
+| turns_v1 | hit@5 | MRR | recall@5 | MAP@5 | coverage@5 | tokens@5 | coverage@800 | purity |
+|---|---|---|---|---|---|---|---|---|
+| fresh baseline (all chunks rebuilt) | 0.778 | 0.645 | 0.614 | 0.478 | 0.609 | 799 | 0.602 | 0.828 |
+| C, LLM-labeler exchanges | 0.778 | 0.645 | 0.614 | 0.478 | 0.609 | 799 | 0.602 | 0.828 |
+
+pause_v1 unchanged (0.815 / 0.623 / 0.727). C cost $0 (297 cached labels) and embedded 0 new
+chunks, so its chunk texts were all seen before: the baseline was most likely already built
+from LLM-labelled exchanges (left in the DB by Exp 7), which makes baseline = C. Inference; the
+DB doesn't record which labeler built the stored exchanges. The 0.815 "A" state was partly
+stale chunks and can't be rebuilt.
+
+**Per question, Exp 3 -> A -> baseline / C:** new losses in the rebuilt state:
+`pod_kamath_relationships_badshah` 2 -> 1 -> 42, `pod_nilekani_commodity` 1 -> 1 -> 15; gains:
+`pod_arora_compute_hack` 4 -> 1, `pod_rehman_regulation_reply` 5 -> 1, `pod_klrahul` back to 3.
+
+**What the chunks show** (rebuilt offline from Yash's exports, LLM labels from the exported
+cache: 0 misses):
+- **Tiny question-only chunks.** Host-mode turns_v1 makes 3-5 s chunks that hold just a question:
+  "What do you think about relationships?" (Badshah, 535-539), "Will you get married though?"
+  (Ranbir, 1892-1896). They score hollow hits on "how did X answer when Y asked ..." questions
+  (the answer isn't in them) and act as hubs: the same 5 s chunk (5WOTYJKKits 1322-1326) is
+  in the top 5 for three unrelated questions, and two tiny chunks from the new 5-person panel
+  (-HkBwSazZsM 387-390, 422-431) now show up for KL Rahul's question.
+- **Wrong context.** Ranbir's tiny question chunk carries "Q (Nikhil Kamath): Does that
+  change? ..." (the previous host question), so the question is credited to the wrong exchange.
+- **LLM labeler: fragmented exchanges.** In rapid back-and-forth it labels 5 questions in 25 s
+  (525-549), so Nikhil's answer to Badshah is cut at "For" with no context on its second half.
+- **The new episodes are full of tiny chunks** (turns_v1, chunks under 40 tokens): panel
+  -HkBwSazZsM 298 of 564, O7O204wD82s 43 of 137, gml71dXrRO0 39 of 150, 5WOTYJKKits 15 of 63.
+  The more such episodes, the more hubs: this, not T3' or `>>`, is why turns_v1 keeps sliding.
+
+**Fix to test: `turns_v2` = turns_v1 + T7.** A chunk under 40 tokens joins the next chunk (no
+hard gap, fits in max + 40 tokens), else the previous; it keeps the non-tiny chunk's context,
+dropped if that context only repeats the tiny chunk's own question. Offline on the 6 diarized
+episodes it leaves 0-1 chunks under 40 tokens (panel: 564 -> 328 chunks); Badshah's question now
+sits with Nikhil's answer (535-593), and Ranbir's with Nikhil's "no intent ... married" (1892-1908),
+no wrong context. turns_v1 stays as it was, so both can be benched side by side.
+
+### Three-way result (Yash's run: `20261228-010737`, host-labelled exchanges)
+
+| chunker | hit@5 | MRR | recall@5 | MAP@5 | coverage@5 | tokens@5 | coverage@800 | purity |
+|---|---|---|---|---|---|---|---|---|
+| pause_v1 | 0.815 | 0.674 | 0.654 | 0.511 | 0.706 | 1095 | 0.623 | 0.727 |
+| turns_v1 | 0.815 | 0.675 | 0.636 | 0.489 | 0.610 | 794 | 0.574 | 0.845 |
+| turns_v2 | 0.815 | 0.646 | 0.660 | 0.503 | 0.662 | 892 | 0.572 | 0.843 |
+
+turns_v2: 1,622 chunks over 32 videos; 180 new embeddings. Paired bootstrap (20,000 resamples):
+every difference's 95% interval spans zero (turns_v2 - turns_v1: MRR -0.029 [-0.105, +0.014],
+recall +0.025 [-0.025, +0.080]). **No winner on retrieval.**
+
+turns_v1 states measured so far: original A 0.815 / MRR 0.698 (stale chunks, not reproducible);
+LLM-labelled exchanges 0.778 / 0.645; host-labelled (now) 0.815 / 0.675. So the stored exchanges
+before C were LLM-labelled (left by Exp 7); noted for the standing labeler re-check.
+
+Per question (first relevant rank; - = not in the top 50):
+
+| question | pause_v1 | turns_v1 | turns_v2 |
+|---|---|---|---|
+| pod_nilekani_commodity | 10 | 1 | 1 |
+| pod_banga_mastercard_code | 12 | 20 | 20 |
+| pod_rehman_regulation_reply | 5 | 2 | 2 |
+| pod_klrahul_relationship | 2 | 6 | 4 |
+| pod_kamath_relationships_badshah | 1 | 1 | 37 |
+| pod_birla_met_wife | 3 | 4 | 4 |
+| pod_kamath_marriage_ranbir | 13 | - | 39 |
+| pod_arora_compute_hack | 3 | 4 | 3 |
+| pod_arora_agent_hijack | 2 | 1 | 1 |
+| pod_kamath_zerodha_moat | 1 | 2 | 2 |
+| pod_arora_india_model | 1 | 2 | 2 |
+| pod_arora_acquisitions | 16 | - | - |
+
+Missed by all three: banga_mastercard_code, arora_acquisitions, arora_long_short.
+
+**Reading:**
+- The 27-question set can't separate these chunkers: every chunker misses 5, different ones.
+  Exp 3's turns_v1 "win" and the later "slip" were both inside this noise.
+- turns_v2's one big loss, Badshah 1 -> 37, is the hollow hit going away: turns_v1's rank-1 chunk
+  was the 3 s question alone; turns_v2 puts the question with Nikhil's answer (535-593), which
+  then competes with a whole episode about relationships. The answer was never being found.
+- Banga (rank 20 for both turns chunkers) is dilution, not chunking: the answer chunk does hold
+  "more than half our code was being written through machines", but as one line in 240 tokens
+  about jobs in the developing world. A keyword leg (BM25 on "MasterCard", "code") in Phase 3
+  retrieval is the fix, not a chunker.
+- Reversed-role questions ("how did X answer when Y asked") are weak for every chunker. The
+  Phase 3 agent's `get_exchange` (find the question, read the answer stored next to it) is the
+  natural route, rather than hoping one chunk embeds both.
+- What turns_v2 settles without the benchmark: no question chunk carries another exchange's
+  question as context (a misattribution an agent could quote), no hub chunks (the panel alone
+  had 298 of them), 11% fewer chunks than turns_v1, same speaker purity (0.843 vs 0.845).
+
+**Proposed decision (Yash to confirm):** turns_v2 becomes the diarized-video default
+(attribution correctness, retrieval tie); turns_v1 stays buildable for comparison. Next on the
+benchmark side: grow the podcast set with questions from the new episodes (panel, Vinod Khosla,
+batteries), with qa gold ranges marking where the answer starts, so a question-only chunk can't
+score a hit.
+
+**Decided (Yash, 28 Dec): turns_v2 is the diarized default** (`chunking.preferred.DIARIZED_CHUNKER`);
+diarizing, naming and `speakers exchanges` rebuild turns_v2. turns_v1 stays buildable.
+

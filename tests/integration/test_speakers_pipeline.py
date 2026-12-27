@@ -948,7 +948,7 @@ def turns_chunks(session: Session, video: Video) -> list[TranscriptChunk]:
     return list(
         session.scalars(
             select(TranscriptChunk)
-            .where(TranscriptChunk.video_id == video.id)
+            .where(TranscriptChunk.video_id == video.id, TranscriptChunk.chunker == "turns_v1")
             .order_by(TranscriptChunk.chunk_index)
         )
     )
@@ -992,7 +992,11 @@ def test_context_is_embedded_with_the_text_but_the_text_stays_the_quote(db_sessi
             "and nvidia? too expensive.",
         ]
     ]
-    stored = db_session.scalar(select(TranscriptChunk).where(TranscriptChunk.chunk_index == 1))
+    stored = db_session.scalar(
+        select(TranscriptChunk).where(
+            TranscriptChunk.chunk_index == 1, TranscriptChunk.chunker == "turns_v1"
+        )
+    )
     assert stored.text == "central banks buy it."
 
 
@@ -1018,7 +1022,7 @@ def test_cli_exchanges_rebuilds_and_shows(db_session, tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     assert result.output == (
         "videos=1 exchanges=1 labeler=host\n"
-        "turns_v1 chunks rebuilt: 1\n"
+        "turns_v2 chunks rebuilt: 1\n"
         "WTF with a guest\n"
         "  00:00-01:00  Q 00:00-00:40  Nikhil Kamath -> SPEAKER_01  [qa]\n"
     )
@@ -1070,17 +1074,18 @@ def test_refresh_turns_chunks_after_naming_updates_headers(db_session, tmp_path)
     assert rows[1].context == "Q (Nikhil Kamath): what about gold?"
 
 
-def test_diarizing_creates_turns_v1_chunks_even_if_none_existed(db_session, tmp_path):
-    # turns_v1 is the preferred chunker wherever there are speaker turns (Exp 3), so a video
-    # gets its turns_v1 chunks as soon as it is diarized, without a separate `ingest chunk`.
+def test_diarizing_creates_turns_v2_chunks_even_if_none_existed(db_session, tmp_path):
+    # turns_v2 is the preferred chunker wherever there are speaker turns (Exp 4), so a video
+    # gets its turns_v2 chunks as soon as it is diarized, without a separate `ingest chunk`.
     video = turns_video(db_session, tmp_path)  # diarizes; no chunks existed before
 
-    rows = db_session.scalars(
-        select(TranscriptChunk).where(
-            TranscriptChunk.video_id == video.id, TranscriptChunk.chunker == "turns_v1"
+    made = {
+        c.chunker
+        for c in db_session.scalars(
+            select(TranscriptChunk).where(TranscriptChunk.video_id == video.id)
         )
-    ).all()
-    assert len(rows) == 3
+    }
+    assert made == {"turns_v2"}
 
 
 def test_refresh_turns_chunks_does_nothing_without_a_diarization(db_session, tmp_path):
@@ -1091,21 +1096,21 @@ def test_refresh_turns_chunks_does_nothing_without_a_diarization(db_session, tmp
     assert db_session.scalar(select(TranscriptChunk.id).limit(1)) is None
 
 
-def test_preferred_chunks_are_turns_v1_where_diarized_else_pause_v1(db_session, tmp_path):
+def test_preferred_chunks_are_turns_v2_where_diarized_else_pause_v1(db_session, tmp_path):
     from raven.ingest.chunking.preferred import preferred_chunks_query
 
-    diarized = turns_video(db_session, tmp_path)  # gets turns_v1 on diarize
+    diarized = turns_video(db_session, tmp_path)  # gets turns_v2 on diarize
     plain = transcribed(db_session, "b")
-    for name in ("pause_v1", "turns_v1"):  # both chunkers over every video
+    for name in ("pause_v1", "turns_v1", "turns_v2"):  # every chunker over every video
         chunk_videos(db_session, make_chunker(name, count_tokens=word_count), rechunk=True)
 
     picked = {(c.video_id, c.chunker) for c in db_session.scalars(preferred_chunks_query())}
-    # diarized -> turns_v1 only; not diarized -> pause_v1 only (its turns_v1 chunks are just
-    # pause rules without overlap, so they're not preferred)
-    assert picked == {(diarized.id, "turns_v1"), (plain.id, "pause_v1")}
+    # diarized -> turns_v2 only; not diarized -> pause_v1 only (its turns chunks are just
+    # pause rules without overlap, so they're not preferred); turns_v1 is never picked
+    assert picked == {(diarized.id, "turns_v2"), (plain.id, "pause_v1")}
 
 
-def test_ingest_chunk_auto_uses_turns_v1_where_diarized_else_pause_v1(
+def test_ingest_chunk_auto_uses_turns_v2_where_diarized_else_pause_v1(
     db_session, tmp_path, monkeypatch
 ):
     diarized = turns_video(db_session, tmp_path)
@@ -1122,8 +1127,8 @@ def test_ingest_chunk_auto_uses_turns_v1_where_diarized_else_pause_v1(
 
     assert result.exit_code == 0, result.output
     made = {(c.video_id, c.chunker) for c in db_session.scalars(select(TranscriptChunk))}
-    assert made == {(diarized.id, "turns_v1"), (plain.id, "pause_v1")}
-    assert "turns_v1: 1 videos" in result.output and "pause_v1: 1 videos" in result.output
+    assert made == {(diarized.id, "turns_v2"), (plain.id, "pause_v1")}
+    assert "turns_v2: 1 videos" in result.output and "pause_v1: 1 videos" in result.output
 
 
 def test_cli_bench_exchanges_scores_stored_exchanges(db_session, tmp_path, monkeypatch):
@@ -1195,6 +1200,36 @@ def test_turns_v1_binds_a_guest_question_from_the_stored_exchanges(db_session, t
     ).all()
     # SPEAKER_01's question run shares a chunk with SPEAKER_00's reply (T3')
     assert any("Because it was time." in c.text and "Thanks for that." in c.text for c in chunks)
+
+
+def test_turns_questions_host_ignores_the_stored_exchanges(db_session, tmp_path):
+    video = _talk_video(db_session, tmp_path)
+
+    def guest_asks(system, user):
+        q = "Because it was time." in user.split("Turn to judge")[1]
+        return {"question": q, "kind": "qa" if q else "none", "confidence": 0.9}
+
+    build_exchanges(db_session, labeler="llm", model=guest_asks)
+
+    def texts(mode):
+        chunk_videos(
+            db_session,
+            make_chunker("turns_v1", count_tokens=word_count),
+            rechunk=True,
+            turns_questions=mode,
+        )
+        return [
+            (c.text, c.context)
+            for c in db_session.scalars(
+                select(TranscriptChunk)
+                .where(TranscriptChunk.video_id == video.id, TranscriptChunk.chunker == "turns_v1")
+                .order_by(TranscriptChunk.start_seconds)
+            )
+        ]
+
+    assert texts("host") != texts("stored")
+    with pytest.raises(ValueError):
+        texts("llm")
 
 
 # ---------------------------------------------------------------- automatic naming (2f+)
