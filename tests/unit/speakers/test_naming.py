@@ -265,3 +265,30 @@ def test_the_only_guest_left_to_name_needs_no_link():
 
     got = propose_names(_labels(), profiles, "Nikhil Kamath x Nikesh Arora", "", [], model, "", {})
     assert got["SPEAKER_01"].linked  # host by voice, narrator a role: one guest left
+
+
+def test_self_intro_needs_a_capitalised_name():
+    from raven.ingest.types import Segment
+    from raven.speakers.naming import label_evidence
+    from raven.speakers.turns import Turn
+
+    segs = [Segment("hi my name is what should I", 0, 5), Segment("I am Tanmay Bhat", 5, 5)]
+    ev = label_evidence(segs, [Turn(0, 10, "SPEAKER_00")])
+    assert ev.links["SPEAKER_00"] == {"tanmay": 1, "bhat": 1}  # not "what", "should"
+
+
+def test_voices_already_named_dont_compete_for_a_link():
+    profiles = build_profiles([(N, vec(1, 0, 0))])
+    labels = [
+        LabelInfo("SPEAKER_03", 2500.0, vec(1, 0, 0), ["we should all welcome Varun"]),
+        LabelInfo("SPEAKER_05", 3100.0, vec(0, 1, 0), ["I run a company called Scenes"]),
+        LabelInfo("SPEAKER_01", 1000.0, vec(0, 0, 1), ["we use it within Dailyhunt"]),
+    ]
+    links = {"SPEAKER_03": {"varun": 1}, "SPEAKER_05": {"varun": 1}}
+
+    def model(system, user):
+        return {"SPEAKER_05": {"name": "Varun Mayya", "confidence": 1.0}}
+
+    got = propose_names(labels, profiles, "w/ Nikhil, Varun Mayya, Umang", "", [], model, "", links)
+    assert got["SPEAKER_03"].name == N  # by voice
+    assert got["SPEAKER_05"].linked  # the host's voice doesn't make it a tie

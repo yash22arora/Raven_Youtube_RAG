@@ -1264,3 +1264,66 @@ def test_cli_auto_name_without_llm_is_a_dry_run_by_default(db_session, tmp_path,
 
     assert result.exit_code == 0, result.output
     assert "would name (dry run; --apply to write) 0 voices" in result.output
+
+
+# ---------------------------------------------------------------- naming by hand
+
+
+def test_set_name_writes_verified_names_and_feeds_voice_profiles(db_session, tmp_path):
+    from raven.models import Person
+    from raven.speakers.pipeline import set_speaker_names
+
+    video = _talk_video(db_session, tmp_path)
+    rows = {r.label: r for r in db_session.scalars(select(VideoSpeaker))}
+    rows["SPEAKER_01"].embedding = [0.0, 1.0, 0.0]
+    name_label(db_session, video, "SPEAKER_01", "Tanmay", attribution="probable")
+
+    named = set_speaker_names(db_session, video.youtube_video_id, {"SPEAKER_01": "Tanmay Bhat"})
+
+    db_session.expire_all()
+    s01 = speaker_rows(db_session, video)["SPEAKER_01"]
+    assert (s01.person.name, s01.attribution, s01.method, s01.confidence) == (
+        "Tanmay Bhat",
+        "verified",
+        "manual",
+        1.0,
+    )
+    assert [(n.label, n.name) for n in named] == [("SPEAKER_01", "Tanmay Bhat")]
+    tanmay = db_session.scalar(select(Person).where(Person.name == "Tanmay Bhat"))
+    assert tanmay.voice_samples == 1  # verified: feeds the profile (V1)
+
+
+def test_set_name_refuses_a_name_already_on_another_label(db_session, tmp_path):
+    from raven.speakers.pipeline import NamingError, set_speaker_names
+
+    video = _talk_video(db_session, tmp_path)
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath")
+
+    with pytest.raises(NamingError, match="already on SPEAKER_00"):
+        set_speaker_names(db_session, video.youtube_video_id, {"SPEAKER_01": "Nikhil Kamath"})
+    with pytest.raises(NamingError, match="no such label"):
+        set_speaker_names(db_session, video.youtube_video_id, {"SPEAKER_09": "Umang Bedi"})
+    # swapping two labels in one call is fine
+    got = set_speaker_names(
+        db_session,
+        video.youtube_video_id,
+        {"SPEAKER_00": "Umang Bedi", "SPEAKER_01": "Nikhil Kamath"},
+    )
+    assert [n.name for n in got] == ["Umang Bedi", "Nikhil Kamath"]
+
+
+def test_cli_set_name_takes_label_name_pairs(db_session, tmp_path, monkeypatch):
+    video = _talk_video(db_session, tmp_path)
+    use_session(monkeypatch, db_session)
+
+    result = CliRunner().invoke(
+        cli.app,
+        ["speakers", "set-name", "--video", video.youtube_video_id, "SPEAKER_01=Tanmay Bhat"],
+    )
+    assert result.exit_code == 0, result.output
+    assert "SPEAKER_01 -> Tanmay Bhat  (verified)" in result.output
+
+    bad = CliRunner().invoke(
+        cli.app, ["speakers", "set-name", "--video", video.youtube_video_id, "SPEAKER_01"]
+    )
+    assert bad.exit_code != 0

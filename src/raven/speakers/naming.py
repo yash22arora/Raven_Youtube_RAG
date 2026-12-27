@@ -221,10 +221,18 @@ def propose_names(
     roles = {label for _, label, name in offers if is_role(name)}
     left = [x.label for x in rest if x.label not in roles and x.seconds / total >= SOLE_SHARE]
     sole = left[0] if len(left) == 1 else None
+    # only voices still unnamed compete for a link: a "Varun" said before the host's (already
+    # named) voice speaks is no evidence against the guest's voice
+    open_links = (
+        None if links is None else {k: v for k, v in links.items() if k in {x.label for x in rest}}
+    )
     for conf, label, name in sorted(offers, reverse=True):  # N3
         if name not in taken or is_role(name):
             linked = (
-                links is None or is_role(name) or label == sole or is_linked(name, label, links)
+                open_links is None
+                or is_role(name)
+                or label == sole
+                or is_linked(name, label, open_links)
             )
             out[label] = Proposal(name, "llm", conf, linked)
             taken.add(name)
@@ -300,7 +308,8 @@ SOLE_SHARE = 0.10  # N4: the only unnamed voice with this share of the speech ne
 _VOCATIVE = re.compile(
     r"(?:^|[.?!,]\s*)([A-Z][\w-]+)\s*,|,\s*([A-Z][\w-]+)\s*[?.!]|,\s*([A-Z][\w-]+)\s*$"
 )
-_INTRO = re.compile(r"\b(?:my name is|i am|i'm|this is)\s+((?:[A-Z][\w'-]+\s?){1,3})", re.I)
+# case-insensitive phrase only: the name after it must be capitalised ("my name is Kun Tang")
+_INTRO = re.compile(r"\b(?i:my name is|i am|i'm|this is)\s+((?:[A-Z][\w'-]+\s?){1,3})")
 
 
 @dataclass

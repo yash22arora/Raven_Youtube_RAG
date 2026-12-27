@@ -583,6 +583,68 @@ def name_from_reference(
     return NamingReport(reference.video_id, named, unmapped, tagged.chunks_tagged)
 
 
+def set_speaker_names(
+    session: Session,
+    youtube_video_id: str,
+    names: dict[str, str],
+    merge_gap: float = MERGE_GAP_SECONDS,
+) -> list[NamedLabel]:
+    """Name voices by hand (someone listened): label -> person, `verified`, method `manual`,
+    confidence 1.0. Overwrites whatever the label had. Refuses a name already on another
+    label of the video, so one person stays one label. Voice profiles of everyone touched are
+    rebuilt (V1: verified names feed them), then the chunk speakers, exchanges and turns_v1."""
+    video = session.scalar(select(Video).where(Video.youtube_video_id == youtube_video_id))
+    if video is None:
+        raise NamingError(f"video {youtube_video_id!r} is not in the database")
+    rows = {
+        r.label: r
+        for r in session.scalars(select(VideoSpeaker).where(VideoSpeaker.video_id == video.id))
+    }
+    if not rows:
+        raise NamingError(f"video {youtube_video_id!r} is not diarized (run `speakers diarize`)")
+    missing = sorted(set(names) - set(rows))
+    if missing:
+        raise NamingError(f"no such label in {youtube_video_id}: {', '.join(missing)}")
+    wanted = [n.strip() for n in names.values()]
+    if any(not n for n in wanted):
+        raise NamingError("empty name")
+    if len(set(wanted)) < len(wanted):
+        raise NamingError("one name given to two labels")
+    for label, row in rows.items():
+        other = label not in names and row.person is not None and row.attribution != "unknown"
+        if other and row.person.name in wanted and not is_role(row.person.name):
+            raise NamingError(f"{row.person.name!r} is already on {label} in {youtube_video_id}")
+    touched: dict[int, Person] = {}
+    named: list[NamedLabel] = []
+    for label, name in sorted(names.items()):
+        name = name.strip()
+        row = rows[label]
+        if row.person is not None:
+            touched[row.person.id] = row.person
+        person = session.scalar(select(Person).where(Person.name == name))
+        if person is None:
+            person = Person(name=name)
+            session.add(person)
+            session.flush()
+        row.person_id, row.attribution, row.method, row.confidence = (
+            person.id,
+            "verified",
+            "manual",
+            1.0,
+        )
+        touched[person.id] = person
+        named.append(NamedLabel(label, name, 1.0))
+    session.flush()
+    session.expire_all()
+    for person in touched.values():
+        update_voice_profile(session, person)
+    session.commit()
+    assign_chunk_speakers(session, video_ids=[video.id], merge_gap=merge_gap)
+    build_exchanges(session, video_ids=[video.id], merge_gap=merge_gap)
+    refresh_turns_chunks(session, video.id)
+    return named
+
+
 # ---------------------------------------------------------------- automatic naming (2f+)
 
 

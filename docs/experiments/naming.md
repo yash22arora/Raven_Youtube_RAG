@@ -140,3 +140,44 @@ the UI speaker-check modal, not from a guess that was wrong one time in three he
 Risk to watch: the narrator's intro starts with the guest's name ("Nikesh Arora. Oh, boy..."),
 so the narrator could be proposed as the guest. N3 lets only the surest voice take a name, but
 it needs checking.
+
+## Exp 4: two new episodes, one 5-person panel (27 Dec 2026)
+
+**O7O204wD82s** (Vinod Khosla, one-on-one): Vinod Khosla by LLM, tied 7-0 by hand-offs ("Hi,
+Vinod. Thank you for doing this.", "Why is that, Vinod?"); Nikhil by voice (0.93); a 25 s
+voice with no transcript (intro music) left unnamed. All right; Yash applied it.
+
+**-HkBwSazZsM** (WTF is ChatGPT, Nikhil + Varun Mayya, Tanmay, Umang, Aprameya; YouTube auto
+captions, so no punctuation):
+
+| label | proposed | status | check against the transcript |
+|---|---|---|---|
+| SPEAKER_03 | Nikhil Kamath | voice 0.90, written | right |
+| SPEAKER_05 | Varun Mayya | to check | right: "I run a company called Scenes" (2:00), straight after "we should all welcome Varun" |
+| SPEAKER_01 | Umang | to check | right: "we've started using it within Daily Hunt" (Umang Bedi co-founded Dailyhunt) |
+| SPEAKER_04 | Tanmay | to check | can't tell from the text; **Yash by ear (120:20): Tanmay Bhat, right** |
+| SPEAKER_02 | Aprameya | to check | can't tell from the text; **Yash by ear (9:29): Aprameya, right** |
+| SPEAKER_00 | (none) | unnamed | right: a played clip (the OpenAI hide-and-seek video narration) |
+
+N4 held all four back, which is the safe outcome. Why Varun failed:
+- a tie: the hand-off before his first turn also counted for the host's run, so the host's
+  (already voice-named) label had one "Varun" too;
+- the hand-off has no comma in auto captions, so the vocative rule misses it.
+
+Fixes:
+- only voices still unnamed compete for a link (the host's voice-named label no longer ties);
+- the self-intro rule had `re.I` on the whole pattern, so "my name is what should I" counted
+  lowercase words; now only the phrase is case-insensitive and the name must be capitalised.
+
+After the fixes: Varun Mayya is linked; Umang, Tanmay and Aprameya stay "to check". The 3-episode
+eval is unchanged (64 / 0 / 36, to check 2 / 1, cached).
+
+So the model was right on all four guests; N4 held back four right names and no wrong ones.
+Named by hand with the new `speakers set-name` (verified, so they feed voice profiles and
+future panels with these people get named by voice).
+
+Open: unpunctuated captions defeat the vocative rule. The next tie to consider is an org link:
+the model quotes the line it relied on ("within Daily Hunt"), the quote must be in that voice's
+own lines, and the description must tie the org to that name ("Umang Bedi - Co-founder of Josh
+and Dailyhunt"). Not built.
+

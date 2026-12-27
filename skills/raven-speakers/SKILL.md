@@ -59,6 +59,7 @@ uv run raven speakers export-turns data/turns      # turns, names, voice embeddi
 uv run raven speakers eval-naming                  # automatic naming (2f+) leave-one-episode-out vs verified names
 uv run raven speakers auto-name [--video ID] [--apply]  # name unknown voices: voice, then title/description (probable)
                                                    # "TO CHECK" lines: no transcript line ties the name to that voice; never written
+uv run raven speakers set-name --video ID SPEAKER_04="Tanmay Bhat" ...  # name voices by ear (verified; feeds voice profiles)
 uv run raven speakers rebuild-profiles            # recompute all profiles (run once after this rule changed)
 ```
 

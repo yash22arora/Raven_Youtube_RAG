@@ -683,6 +683,36 @@ def speakers_auto_name(
             )
 
 
+@speakers_app.command("set-name")
+def speakers_set_name(
+    video: Annotated[str, typer.Option(help="YouTube video id")],
+    names: Annotated[
+        list[str], typer.Argument(help='LABEL=NAME pairs, e.g. SPEAKER_04="Tanmay Bhat"')
+    ],
+) -> None:
+    """Name voices by hand after listening: `verified`, so they feed voice profiles. Rebuilds the
+    video's chunk speakers, exchanges and turns_v1 chunks."""
+    from raven.speakers.pipeline import NamingError, set_speaker_names
+
+    pairs: dict[str, str] = {}
+    for item in names:
+        label, sep, name = item.partition("=")
+        if not sep or not label.strip() or not name.strip():
+            raise typer.BadParameter(f"expected LABEL=NAME, got {item!r}")
+        if label.strip() in pairs:
+            raise typer.BadParameter(f"{label.strip()} given twice")
+        pairs[label.strip()] = name.strip()
+    with open_session() as session:
+        try:
+            named = set_speaker_names(session, video, pairs)
+        except NamingError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+    for n in named:
+        typer.echo(f"  {video}  {n.label} -> {n.name}  (verified)")
+    typer.echo(f"named {len(named)} voices; chunk speakers, exchanges and turns_v1 rebuilt")
+
+
 @speakers_app.command("eval-naming")
 def speakers_eval_naming(
     turns: Annotated[Path, typer.Option(help="Folder written by speakers export-turns")] = Path(

@@ -90,8 +90,13 @@ defaults to `auto` (turns_v1 where diarized, else pause_v1); diarizing creates t
      "TO CHECK" and are not written. Re-scored from the cached answers: 64% right, 0% wrong,
      3 to check (2 right, 1 wrong). See naming Exp 3.
      Confirmed by Yash's eval-naming run (27 Dec, identical).
-     **Yash:** `auto-name` dry runs on more episodes (one-on-one, company-titled, multi-guest);
-     paste the output, TO CHECK lines included.
+     **27 Dec, naming Exp 4:** Vinod Khosla episode right (applied). 5-person panel
+     -HkBwSazZsM: all 4 guests held "to check"; Varun and Umang right by the transcript,
+     Tanmay / Aprameya need ears. Fixed: voice-named labels no longer tie a link; self-intro
+     regex case bug. Yash by ear: SPEAKER_04 Tanmay Bhat, SPEAKER_02 Aprameya (all 4 model
+     guesses right). New `speakers set-name --video ID LABEL=NAME ...` names voices by ear
+     (verified, feeds voice profiles). **Yash:** set-name the panel. **Proposed:** an org link (quoted line + description) for unpunctuated
+     captions.
      **Agent, next:** the voice check of short questions (embed a 1-2 s question clip on the Mac,
      compare it with the asker's and the others' profiles; unknown if it doesn't match), then
      the standing host-vs-LLM labeler re-check.
