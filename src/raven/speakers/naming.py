@@ -7,16 +7,20 @@ Rules (the tests check each one):
       have none. Exp: Nikhil's voice is 0.92-0.95 from his profile across episodes, and nobody
       else comes above 0.42 to anyone's.
   N2. Video details: the labels still unnamed go to a small LLM in ONE call per video, with the
-      title, description, chapter titles and a few lines each label said. It returns a name and
-      a confidence per label. A name is kept only if it appears in those details or the label's
-      lines (no invented names), or is a role ("Narrator"), and only at LLM_MIN_CONFIDENCE or
-      more (method "llm").
+      title, description, chapter titles, the opening minutes (speaker-tagged, where hosts
+      introduce guests) and, per label, its first and longest lines plus what was said to it
+      just before it spoke ("Jaap, how did EnerVenue start?"). Titles often name companies or
+      shows, not people ("EnerVenue x HiNa"); the person's own name is wanted, never a company's.
+      It returns a name and a confidence per label. A name is kept only if every word of it
+      appears in that label's evidence (the details, the opening, its own lines, what was said
+      to it), or it is a role ("Narrator"), and only at LLM_MIN_CONFIDENCE or more ("llm").
   N3. One name per label and one label per name: names are given out in order of confidence;
       a name already given (by voice or a surer label) leaves the other label unknown. Unknown
       beats wrong: anything unsure stays unnamed, for the UI speaker check.
 Proposals are "probable"; they never overwrite a verified name (the caller's job).
 """
 
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
@@ -24,12 +28,13 @@ import numpy as np
 
 from raven.ingest.types import Segment
 from raven.speakers.exchanges import is_role
+from raven.speakers.passages import render_passage
 from raven.speakers.turns import Turn, label_segments
 
 VOICE_THRESHOLD = 0.70
 VOICE_MARGIN = 0.15
 LLM_MIN_CONFIDENCE = 0.80
-EXCERPTS_PER_LABEL = 3
+EXCERPTS_PER_LABEL = 4
 EXCERPT_WORDS = 60
 DESCRIPTION_CHARS = 2000
 
@@ -39,7 +44,8 @@ class LabelInfo:
     label: str
     seconds: float
     embedding: Sequence[float] | None
-    excerpts: Sequence[str]  # a few things this voice said (longest turns first)
+    excerpts: Sequence[str]  # a few things this voice said (its first and longest runs)
+    addressed: Sequence[str] = ()  # what others said just before this voice spoke
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +53,7 @@ class Proposal:
     name: str
     method: str  # "voice" | "llm"
     confidence: float
+    linked: bool = True  # N4: False = only the shared metadata backs it; ask before writing
 
 
 def _unit(v: Sequence[float]) -> np.ndarray:
@@ -85,12 +92,18 @@ def voice_match(
 
 SYSTEM_PROMPT = """You identify the speakers in a podcast or interview video.
 
-Each unnamed voice is a diarization label (SPEAKER_xx) with how long it speaks and a few \
-things it said. Using the video title, description, chapter titles and those lines (people \
-introduce guests, address each other by name, mention their own company or role), decide who \
-each label is.
+Each unnamed voice is a diarization label (SPEAKER_xx) with how long it speaks, a few things \
+it said, and what others said to it just before it spoke. You also get the opening minutes of \
+the video with speaker tags, where hosts usually introduce their guests. Decide who each label \
+is: people introduce themselves ("I'm ..."), get introduced ("joining me is ..."), and get \
+addressed by name ("Jaap, how did you start?").
 
-Only use a name that appears in the title, description, chapters or the lines. Use "Narrator" \
+Titles often name companies, brands or shows rather than people ("EnerVenue x HiNa"). Find the \
+person's own name; never give a company, brand or show as a person's name. If you only know \
+which company a voice represents, give null.
+
+Only use a name that appears in the title, description, chapters, the opening or the lines \
+about that voice; do not rely on what you know about the company. Use "Narrator" \
 for a voice-over that introduces the show or a clip. If you cannot tell, give null: a wrong \
 name is far worse than no name. Two labels can be split pieces of one person's voice; give the \
 name only to the label you are surest of.
@@ -100,27 +113,61 @@ with one entry per label you were given."""
 
 
 def build_naming_prompt(
-    labels: Sequence[LabelInfo], title: str, description: str, chapter_titles: Sequence[str]
+    labels: Sequence[LabelInfo],
+    title: str,
+    description: str,
+    chapter_titles: Sequence[str],
+    opening: str = "",
 ) -> str:
     total = sum(x.seconds for x in labels) or 1.0
     parts = [f"Title: {title}", f"Description: {(description or '')[:DESCRIPTION_CHARS]}"]
     if chapter_titles:
         parts.append("Chapters: " + " | ".join(chapter_titles))
+    if opening:
+        parts.append(f"\nOpening of the video:\n{opening}")
     parts.append("\nUnnamed voices:")
     for x in labels:
         parts.append(f"\n{x.label} ({x.seconds:.0f} s, {x.seconds / total:.0%} of the unnamed):")
         for line in list(x.excerpts)[:EXCERPTS_PER_LABEL]:
-            words = line.split()
-            parts.append(
-                "- "
-                + " ".join(words[:EXCERPT_WORDS])
-                + (" ..." if len(words) > EXCERPT_WORDS else "")
-            )
+            parts.append("- said: " + _clip(line))
+        for line in list(x.addressed)[:EXCERPTS_PER_LABEL]:
+            parts.append("- said to it just before: " + _clip(line, last=True))
     return "\n".join(parts)
 
 
-def _mentioned(name: str, haystack: str) -> bool:
-    return name.lower() in haystack.lower()
+def _clip(text: str, last: bool = False) -> str:
+    words = text.split()
+    if len(words) <= EXCERPT_WORDS:
+        return text
+    if last:
+        return "... " + " ".join(words[-EXCERPT_WORDS:])
+    return " ".join(words[:EXCERPT_WORDS]) + " ..."
+
+
+_WORD = re.compile(r"[\w'-]+", re.UNICODE)
+
+
+def _grounded(name: str, evidence: str) -> bool:
+    """The name appears as a phrase in the evidence (any case; "Kun Tang" also grounds
+    "Tang Kun"). Word by word isn't enough: a first name from one guest and a surname from
+    another made "Bhakti Goenka" (naming Exp 3)."""
+    have = " " + " ".join(w.lower() for w in _WORD.findall(evidence)) + " "
+    words = [w.lower() for w in _WORD.findall(name)]
+    if not words:
+        return False
+    return any(f" {' '.join(o)} " in have for o in (words, words[::-1]))
+
+
+def _link_words(name: str) -> set[str]:
+    return {w.lower() for w in _WORD.findall(name) if len(w) >= LINK_MIN_LETTERS}
+
+
+def is_linked(name: str, label: str, links: dict[str, dict[str, int]]) -> bool:
+    """N4: the transcript ties this name to this voice more strongly than to any other."""
+    words = _link_words(name)
+    hits = {lab: sum(n for w, n in got.items() if w in words) for lab, got in links.items()}
+    mine = hits.get(label, 0)
+    return mine > 0 and all(mine > n for lab, n in hits.items() if lab != label)
 
 
 def propose_names(
@@ -130,8 +177,13 @@ def propose_names(
     description: str,
     chapter_titles: Sequence[str],
     model: Callable[[str, str], dict] | None,
+    opening: str = "",
+    links: dict[str, dict[str, int]] | None = None,
 ) -> dict[str, Proposal]:
-    """N1-N3: label -> Proposal for the labels that could be named."""
+    """N1-N4: label -> Proposal for the labels that could be named. With `links` (from
+    label_evidence), an LLM name no line of the transcript ties to its voice comes back with
+    linked=False: a suggestion to confirm, not a name to write. The one voice left to name
+    (SOLE_SHARE) needs no line: the title names the guest of a one-on-one."""
     out: dict[str, Proposal] = {}
     taken: set[str] = set()
     voiced = []
@@ -147,8 +199,10 @@ def propose_names(
     rest = [x for x in labels if x.label not in out]
     if not rest or model is None:
         return out
-    answer = model(SYSTEM_PROMPT, build_naming_prompt(rest, title, description, chapter_titles))
-    details = " ".join([title or "", description or "", *chapter_titles])
+    answer = model(
+        SYSTEM_PROMPT, build_naming_prompt(rest, title, description, chapter_titles, opening)
+    )
+    details = " ".join([title or "", description or "", *chapter_titles, opening])
     offers = []
     for x in rest:  # N2
         item = answer.get(x.label) if isinstance(answer, dict) else None
@@ -158,12 +212,21 @@ def propose_names(
         if not isinstance(name, str) or not name.strip() or not isinstance(conf, int | float):
             continue
         name = name.strip()
-        grounded = is_role(name) or _mentioned(name, details + " " + " ".join(x.excerpts))
+        evidence = " ".join([details, *x.excerpts, *x.addressed])
+        grounded = is_role(name) or _grounded(name, evidence)
         if grounded and conf >= LLM_MIN_CONFIDENCE:
             offers.append((float(conf), x.label, name))
+    # N4 by elimination: one guest left to name (one-on-ones) is tied by the title itself
+    total = sum(x.seconds for x in labels) or 1.0
+    roles = {label for _, label, name in offers if is_role(name)}
+    left = [x.label for x in rest if x.label not in roles and x.seconds / total >= SOLE_SHARE]
+    sole = left[0] if len(left) == 1 else None
     for conf, label, name in sorted(offers, reverse=True):  # N3
         if name not in taken or is_role(name):
-            out[label] = Proposal(name, "llm", conf)
+            linked = (
+                links is None or is_role(name) or label == sole or is_linked(name, label, links)
+            )
+            out[label] = Proposal(name, "llm", conf, linked)
             taken.add(name)
     return out
 
@@ -174,12 +237,14 @@ class NamingScore:
     wrong_seconds: float = 0.0
     unnamed_seconds: float = 0.0
     wrong_labels: list = field(default_factory=list)  # (label, truth, proposed, method)
+    to_check: list = field(default_factory=list)  # N4 unlinked: (label, truth, proposed, right)
 
     def add(self, o: "NamingScore") -> None:
         self.right_seconds += o.right_seconds
         self.wrong_seconds += o.wrong_seconds
         self.unnamed_seconds += o.unnamed_seconds
         self.wrong_labels += o.wrong_labels
+        self.to_check += o.to_check
 
     @property
     def total(self) -> float:
@@ -192,6 +257,8 @@ class NamingScore:
             "wrong": self.wrong_seconds / t,
             "unnamed": self.unnamed_seconds / t,
             "wrong_labels": len(self.wrong_labels),
+            "to_check_right": sum(1 for *_, ok in self.to_check if ok),
+            "to_check_wrong": sum(1 for *_, ok in self.to_check if not ok),
         }
 
 
@@ -202,11 +269,15 @@ def _same(a: str, b: str) -> bool:
 def score_naming(
     proposals: dict[str, Proposal], truth: dict[str, str], seconds: dict[str, float]
 ) -> NamingScore:
-    """Speaking time named right / wrong / left unnamed, against verified names."""
+    """Speaking time named right / wrong / left unnamed, against verified names. An unlinked
+    (N4) suggestion isn't written, so it counts as unnamed; whether it was right is kept apart."""
     s = NamingScore()
     for label, true_name in truth.items():
         secs = seconds.get(label, 0.0)
         p = proposals.get(label)
+        if p is not None and not p.linked:
+            s.to_check.append((label, true_name, p.name, _same(p.name, true_name)))
+            p = None
         if p is None:
             s.unnamed_seconds += secs
         elif _same(p.name, true_name):
@@ -217,8 +288,39 @@ def score_naming(
     return s
 
 
-def label_excerpts(segments: Sequence[Segment], turns: Sequence[Turn]) -> dict[str, list[str]]:
-    """label -> the text of its longest runs, longest first (no names leak: raw labels)."""
+OPENING_SECONDS = 180.0
+FIRST_RUNS = 2
+LONGEST_RUNS = 2
+ADDRESSED_RUNS = 5
+HANDOFF_WORDS = 25  # the end of the run before a voice speaks: "Henning, would you like to try?"
+CHAPTER_SHARE = 0.30  # a voice with this share of a chapter's speech owns its title's words
+LINK_MIN_LETTERS = 3
+SOLE_SHARE = 0.10  # N4: the only unnamed voice with this share of the speech needs no link
+# a name said *to* someone: "Henning, would you ...", "... go next, Tang?" (not "Henning's bet")
+_VOCATIVE = re.compile(
+    r"(?:^|[.?!,]\s*)([A-Z][\w-]+)\s*,|,\s*([A-Z][\w-]+)\s*[?.!]|,\s*([A-Z][\w-]+)\s*$"
+)
+_INTRO = re.compile(r"\b(?:my name is|i am|i'm|this is)\s+((?:[A-Z][\w'-]+\s?){1,3})", re.I)
+
+
+@dataclass
+class Evidence:
+    excerpts: dict[str, list[str]]  # label -> its first runs, then its longest (no repeats)
+    addressed: dict[str, list[str]]  # label -> what others said just before its first runs
+    opening: str  # the first OPENING_SECONDS as a speaker-tagged passage
+    links: dict[str, dict[str, int]] = field(default_factory=dict)  # N4: label -> word -> hits
+
+
+def label_evidence(
+    segments: Sequence[Segment],
+    turns: Sequence[Turn],
+    names: dict[str, str] | None = None,
+    opening_seconds: float = OPENING_SECONDS,
+    chapters: Sequence[dict] = (),
+) -> Evidence:
+    """What N2 shows the model about each voice. `names`: labels already named (shown by name
+    in the opening); every other voice appears as its label, so nothing leaks."""
+    names = names or {}
     labels = label_segments(segments, list(turns))
     runs: list[tuple[str, float, list[str]]] = []
     for seg, lab in zip(segments, labels, strict=True):
@@ -228,7 +330,62 @@ def label_excerpts(segments: Sequence[Segment], turns: Sequence[Turn]) -> dict[s
             runs[-1] = (lab, runs[-1][1] + seg.duration, runs[-1][2] + [seg.text])
         else:
             runs.append((lab, seg.duration, [seg.text]))
-    out: dict[str, list[str]] = {}
+    excerpts: dict[str, list[str]] = {}
+    addressed: dict[str, list[str]] = {}
+    seen_runs: dict[str, int] = {}
+    for i, (lab, _, texts) in enumerate(runs):
+        n = seen_runs.get(lab, 0)
+        seen_runs[lab] = n + 1
+        if n < FIRST_RUNS:
+            excerpts.setdefault(lab, []).append(" ".join(texts))
+        if n < ADDRESSED_RUNS and i > 0 and runs[i - 1][0] != lab:
+            addressed.setdefault(lab, []).append(" ".join(runs[i - 1][2]))
     for lab, _, texts in sorted(runs, key=lambda r: -r[1]):
-        out.setdefault(lab, []).append(" ".join(texts))
+        mine = excerpts.setdefault(lab, [])
+        text = " ".join(texts)
+        if text not in mine and len(mine) < FIRST_RUNS + LONGEST_RUNS:
+            mine.append(text)
+    window = [
+        (seg, lab) for seg, lab in zip(segments, labels, strict=True) if seg.start < opening_seconds
+    ]
+    opening = render_passage(
+        [seg for seg, _ in window], [names.get(lab, lab) if lab else None for _, lab in window]
+    ).text
+    return Evidence(excerpts, addressed, opening, _voice_links(segments, labels, runs, chapters))
+
+
+def _voice_links(
+    segments: Sequence[Segment],
+    labels: Sequence[str | None],
+    runs: Sequence[tuple[str, float, list[str]]],
+    chapters: Sequence[dict],
+) -> dict[str, dict[str, int]]:
+    """N4 evidence from the whole episode, never sent to the model: capitalised words that tie
+    a voice to a name. Three kinds: it introduces itself ("my name is Kun Tang"); someone says
+    the word *to* it just before it speaks (a hand-off: "Henning, would you like to try?"); it holds
+    CHAPTER_SHARE of a chapter whose title has the word ("KL Rahul on coming home ...")."""
+    out: dict[str, dict[str, int]] = {}
+
+    def add(label: str, words: Sequence[str]) -> None:
+        got = out.setdefault(label, {})
+        for w in words:
+            got[w.lower()] = got.get(w.lower(), 0) + 1
+
+    for i, (lab, _, texts) in enumerate(runs):
+        text = " ".join(texts)
+        for m in _INTRO.finditer(text):
+            add(lab, _WORD.findall(m.group(1)))
+        if i > 0 and runs[i - 1][0] != lab:
+            tail = " ".join(" ".join(runs[i - 1][2]).split()[-HANDOFF_WORDS:])
+            add(lab, [w for m in _VOCATIVE.finditer(tail) for w in m.groups() if w])
+    for ch in chapters:
+        start, end = ch.get("start", 0.0), ch.get("end") or float("inf")
+        seconds: dict[str, float] = {}
+        for seg, lab in zip(segments, labels, strict=True):
+            if lab is not None and start <= seg.start < end:
+                seconds[lab] = seconds.get(lab, 0.0) + seg.duration
+        total = sum(seconds.values())
+        for lab, sec in seconds.items():
+            if total and sec / total >= CHAPTER_SHARE:
+                add(lab, _WORD.findall(ch.get("title", "")))
     return out

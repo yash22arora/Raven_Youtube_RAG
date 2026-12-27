@@ -61,6 +61,6 @@ def test_leave_one_out_names_the_host_by_voice_and_the_guest_from_the_title(tmp_
 
     total = ev.total()
     assert (total.right_seconds, total.wrong_seconds, total.unnamed_seconds) == (120.0, 0.0, 0.0)
-    assert all("SPEAKER_00" not in u for u in asked)  # the host was named by voice
+    assert all("\nSPEAKER_00 (" not in u for u in asked)  # named by voice: not asked about
     assert ev.episodes[0].proposals["SPEAKER_00"].method == "voice"
     assert "| **all** | 100% | 0% | 0% | 0 |" in render_markdown(ev)

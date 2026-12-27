@@ -664,9 +664,16 @@ def speakers_auto_name(
             model = DBCachedJSON(OpenAIJSON(), session)
         r = auto_name_videos(session, video_ids=ids, model=model, apply=apply)
         for n in r.named:
-            typer.echo(f"  {n.video_id}  {n.label} -> {n.name}  ({n.method}, {n.confidence:.2f})")
+            check = "" if n.linked else "  TO CHECK: no line ties it to this voice; not written"
+            typer.echo(
+                f"  {n.video_id}  {n.label} -> {n.name}  ({n.method}, {n.confidence:.2f}){check}"
+            )
+        written = [n for n in r.named if n.linked]
         verb = "named" if apply else "would name (dry run; --apply to write)"
-        typer.echo(f"videos={r.videos} {verb} {len(r.named)} voices")
+        typer.echo(
+            f"videos={r.videos} {verb} {len(written)} voices, "
+            f"{len(r.named) - len(written)} to check by hand"
+        )
         if model is not None:
             session.commit()  # keep the paid answers in llm_cache even on a dry run
             cost = cost_usd(model.model, model.usage)

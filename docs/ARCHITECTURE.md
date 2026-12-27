@@ -39,7 +39,7 @@ flowchart TD
         MERGE["merge same-speaker pauses <= 1 s<br/>(at read time; raw turns stay stored)"]
         NAME["speakers name --from-reference<br/>human annotation -> label = person (verified)<br/>voice profile = mean of verified samples"]
         VMATCH["speakers auto-name, N1 voice<br/>cosine >= 0.70 and 0.15 clear of the next person -> probable"]
-        LLMNAME["speakers auto-name, N2 LLM<br/>names from title / description / chapters / lines<br/>(must appear there; confidence >= 0.8; one name per label)<br/>probable names never feed voice profiles"]
+        LLMNAME["speakers auto-name, N2 LLM<br/>names from title / description / chapters / lines<br/>(must appear there as a phrase; confidence >= 0.8; one name per label)<br/>N4: written only if a line ties it to that voice (self-intro, hand-off, chapter)<br/>or it is the one guest left; else 'to check', not written<br/>probable names never feed voice profiles"]
         SPK["speakers on chunks<br/>people with >= 3 s inside the chunk<br/>(unnamed voices never shown as names)"]
         HOST["host per video<br/>channel's own person, else most hand-offs"]
         QTURN["question turns (2f)<br/>hand-offs answered 3 s+ are candidates<br/>LLM labels question + kind from a tagged passage<br/>turns over 45 s need a question ending<br/>(rules = free fallback); asker = diarized speaker"]:::next

@@ -78,6 +78,20 @@ defaults to `auto` (turns_v1 where diarized, else pause_v1); diarizing creates t
      **Yash:** `uv run raven speakers auto-name` (dry run; then `--apply` on the videos you want).
      Ingest the full WTF episodes behind the Stitch'd compilations first: their guests get
      named from the title, and once verified, the voice profiles name the compilation clips.
+     **27 Dec, naming for company-titled episodes** (naming Exp 3): the model now sees the opening
+     3 minutes, each voice's first lines and what was said to it; it asks for the person's
+     own name, never a company's; grounding is per voice, word by word.
+     **27 Dec, result:** gml71dXrRO0 named right (Henning Rath, Tang Kun, Nikhil by voice).
+     But eval-naming regressed to 71% right / **5% wrong** ("Bhakti Goenka": a first name
+     and another guest's surname; Ajay Banga for Yann LeCun in a compilation, backed only by
+     the description). Fixed: names grounded as a phrase, and **N4 voice links** (a
+     self-intro, a name said *to* the voice just before it speaks, or a chapter it holds;
+     strictly more than any other voice; or the one guest left). Unlinked names print as
+     "TO CHECK" and are not written. Re-scored from the cached answers: 64% right, 0% wrong,
+     3 to check (2 right, 1 wrong). See naming Exp 3.
+     Confirmed by Yash's eval-naming run (27 Dec, identical).
+     **Yash:** `auto-name` dry runs on more episodes (one-on-one, company-titled, multi-guest);
+     paste the output, TO CHECK lines included.
      **Agent, next:** the voice check of short questions (embed a 1-2 s question clip on the Mac,
      compare it with the asker's and the others' profiles; unknown if it doesn't match), then
      the standing host-vs-LLM labeler re-check.

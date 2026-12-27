@@ -61,7 +61,7 @@ from raven.speakers.exchanges import (
     pick_host,
     speaker_runs,
 )
-from raven.speakers.naming import LabelInfo, label_excerpts, propose_names
+from raven.speakers.naming import LabelInfo, label_evidence, propose_names
 from raven.speakers.questions import (
     exchanges_from_labels,
     find_candidates,
@@ -593,6 +593,7 @@ class AutoNamed:
     name: str
     method: str
     confidence: float
+    linked: bool = True  # False: a suggestion to confirm (N4), never written
 
 
 @dataclass
@@ -634,11 +635,20 @@ def auto_name_videos(
             continue
         report.videos += 1
         taken = {r.person.name for r in rows if r.person is not None and r.attribution != "unknown"}
-        excerpts = label_excerpts(
-            _clean_transcript(session, video), video_turns(diarization, merge_gap)
+        ev = label_evidence(
+            _clean_transcript(session, video),
+            video_turns(diarization, merge_gap),
+            names=display_names(session, video.id),
+            chapters=video.chapters or [],
         )
         labels = [
-            LabelInfo(r.label, r.speaking_seconds, r.embedding, excerpts.get(r.label, []))
+            LabelInfo(
+                r.label,
+                r.speaking_seconds,
+                r.embedding,
+                ev.excerpts.get(r.label, []),
+                ev.addressed.get(r.label, []),
+            )
             for r in unknown
         ]
         chapters = [c.get("title", "") for c in (video.chapters or [])]
@@ -649,15 +659,17 @@ def auto_name_videos(
             video.description or "",
             chapters,
             model,
+            ev.opening,
+            ev.links,
         )
         by_label = {r.label: r for r in unknown}
         for label, p in sorted(proposals.items()):
             if p.name in taken and not is_role(p.name):
                 continue
             report.named.append(
-                AutoNamed(video.youtube_video_id, label, p.name, p.method, p.confidence)
+                AutoNamed(video.youtube_video_id, label, p.name, p.method, p.confidence, p.linked)
             )
-            if apply:
+            if apply and p.linked:
                 person = session.scalar(select(Person).where(Person.name == p.name))
                 if person is None:
                     person = Person(name=p.name)

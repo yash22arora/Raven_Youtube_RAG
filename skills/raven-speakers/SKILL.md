@@ -22,7 +22,8 @@ uv run raven speakers diarize --video VIDEO_ID         # pyannote turns + voice 
 uv run raven speakers show --video VIDEO_ID            # labels, speaking time, who (if named)
 ```
 
-`scripts/diarize_video.sh VIDEO_ID [VIDEO_ID...]` runs the three in order.
+`scripts/diarize_video.sh VIDEO_ID [VIDEO_ID...]` runs the three in order. If an audio download
+fails (`raven` itself still exits 0 then) it prints the error and exits 1 before diarizing.
 Batches (bulk): `fetch-audio --limit 5`, then `diarize` with no `--video` (all fetched, not yet
 diarized). Add `--delete-audio` to remove each file once its turns are stored; keep the audio
 when you may `--redo` (re-downloading is another YouTube request). Older `.flac` downloads still work.
@@ -57,6 +58,7 @@ uv run raven bench exchanges [--show]              # stored exchanges vs gold: a
 uv run raven speakers export-turns data/turns      # turns, names, voice embeddings, chapters + llm_cache as JSON
 uv run raven speakers eval-naming                  # automatic naming (2f+) leave-one-episode-out vs verified names
 uv run raven speakers auto-name [--video ID] [--apply]  # name unknown voices: voice, then title/description (probable)
+                                                   # "TO CHECK" lines: no transcript line ties the name to that voice; never written
 uv run raven speakers rebuild-profiles            # recompute all profiles (run once after this rule changed)
 ```
 

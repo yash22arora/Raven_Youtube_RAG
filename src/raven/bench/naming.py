@@ -18,7 +18,7 @@ from raven.speakers.naming import (
     NamingScore,
     Proposal,
     build_profiles,
-    label_excerpts,
+    label_evidence,
     propose_names,
     score_naming,
 )
@@ -69,14 +69,20 @@ def evaluate_naming(
         transcript = transcripts_dir / f"{d['video_id']}.json"
         segments = clean_segments(load_segments(transcript))
         meta = json.loads(transcript.read_text(encoding="utf-8"))
-        excerpts = label_excerpts(segments, raw_turns)
+        chapter_rows = d.get("chapters") or meta.get("chapters") or []
+        # every voice as its label: no names leak
+        ev = label_evidence(segments, raw_turns, chapters=chapter_rows)
         labels = [
             LabelInfo(
-                s["label"], s["speaking_seconds"], s["embedding"], excerpts.get(s["label"], [])
+                s["label"],
+                s["speaking_seconds"],
+                s["embedding"],
+                ev.excerpts.get(s["label"], []),
+                ev.addressed.get(s["label"], []),
             )
             for s in d["speakers"]
         ]
-        chapters = [c.get("title", "") for c in (d.get("chapters") or meta.get("chapters") or [])]
+        chapters = [c.get("title", "") for c in chapter_rows]
         proposals = propose_names(
             labels,
             build_profiles(samples),
@@ -84,6 +90,8 @@ def evaluate_naming(
             meta.get("description") or "",
             chapters,
             model,
+            ev.opening,
+            ev.links,
         )
         seconds = {s["label"]: s["speaking_seconds"] for s in d["speakers"]}
         result.episodes.append(
@@ -96,20 +104,21 @@ def render_markdown(ev: NamingEval, cost_line: str = "") -> str:
     lines = [
         "# Automatic naming, leave-one-episode-out",
         "",
-        "| episode | named right | wrong | unnamed | wrong labels |",
-        "|---|---|---|---|---|",
+        "| episode | named right | wrong | unnamed | wrong labels | to check: right / wrong |",
+        "|---|---|---|---|---|---|",
     ]
     for e in [*ev.episodes, None]:
         name, s = ("**all**", ev.total()) if e is None else (e.video_id, e.score)
         d = s.as_dict()
         lines.append(
             f"| {name} | {d['right']:.0%} | {d['wrong']:.0%} | {d['unnamed']:.0%} | "
-            f"{d['wrong_labels']} |"
+            f"{d['wrong_labels']} | {d['to_check_right']} / {d['to_check_wrong']} |"
         )
     for e in ev.episodes:
         lines.append(f"\n## {e.video_id}\n")
         for label, p in sorted(e.proposals.items()):
-            lines.append(f"- {label}: {p.name} ({p.method}, {p.confidence:.2f})")
+            check = "" if p.linked else ", to check: no line ties it to this voice"
+            lines.append(f"- {label}: {p.name} ({p.method}, {p.confidence:.2f}{check})")
         for label, truth, got, method in e.score.wrong_labels:
             lines.append(f"- WRONG {label}: is {truth}, named {got} ({method})")
     if cost_line:
