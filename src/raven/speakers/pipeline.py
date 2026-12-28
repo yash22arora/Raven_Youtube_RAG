@@ -44,6 +44,7 @@ from raven.ingest.clean import clean_segments
 from raven.ingest.types import Segment
 from raven.models import (
     Channel,
+    ChannelHost,
     Diarization,
     ExchangeRow,
     Person,
@@ -265,6 +266,7 @@ def diarize_videos(
         # per video, so a crash on a later video never leaves this one without exchanges
         build_exchanges(session, video_ids=[video.id])
         refresh_turns_chunks(session, video.id)
+        assign_video_roles(session, video_ids=[video.id])
     return report
 
 
@@ -365,13 +367,73 @@ def named_turns(
     return [Turn(t.start, t.end, names.get(t.label, t.label)) for t in turns]
 
 
+def channel_registry(session: Session, channel_id: int) -> dict[str, str]:
+    """2g registry for one channel: person name -> host / co-host."""
+    rows = session.scalars(select(ChannelHost).where(ChannelHost.channel_id == channel_id))
+    return {r.person.name: r.role for r in rows}
+
+
 def video_host(session: Session, video: Video, turns: Sequence[Turn]) -> str | None:
-    """The host of this video's conversation: the channel's own person if they speak (e.g.
-    "Nikhil Kamath" on "Nikhil Kamath Clips"), else who hands the floor over most (exchanges R4).
+    """The host of this video's conversation: a registry host who speaks in it (2g), else the
+    channel's own person if they speak (e.g. "Nikhil Kamath" on "Nikhil Kamath Clips"), else
+    who hands the floor over most (exchanges R4).
     Used by both the exchanges and the turns chunkers so they agree."""
     channel = session.get(Channel, video.channel_id)
+    speaking = {t.label for t in turns}
+    for name, role in sorted(channel_registry(session, video.channel_id).items()):
+        if role == "host" and name in speaking:
+            return name
     preferred = [channel.name] if channel is not None and channel.name else []
     return pick_host(speaker_runs(turns), preferred)
+
+
+@dataclass
+class RoleReport:
+    videos: int = 0
+    voices: int = 0
+    by_role: dict = field(default_factory=dict)
+
+
+def assign_video_roles(
+    session: Session,
+    video_ids: Sequence[int] | None = None,
+    merge_gap: float = MERGE_GAP_SECONDS,
+) -> RoleReport:
+    """2g: store role / role_confidence / role_signal on every voice of the diarized videos
+    (raven.speakers.roles G1-G6). Re-running replaces them; names, the registry and the turns
+    are read fresh, so run it after naming or after editing the registry."""
+    from raven.speakers.roles import assign_roles, voice_stats
+
+    query = select(Diarization).order_by(Diarization.video_id)
+    if video_ids is not None:
+        query = query.where(Diarization.video_id.in_(video_ids))
+    report = RoleReport()
+    for d in list(session.scalars(query)):
+        video = session.get(Video, d.video_id)
+        rows = session.scalars(select(VideoSpeaker).where(VideoSpeaker.video_id == video.id)).all()
+        noise = non_speech(session, d)
+        stats = voice_stats(video_turns(d, merge_gap, drop=noise))
+        names, sure = {}, {}
+        for r in rows:
+            if r.person is not None and r.attribution != "unknown":
+                names[r.label] = r.person.name
+                sure[r.label] = 1.0 if r.attribution == "verified" else (r.confidence or 0.0)
+        roles = assign_roles(
+            [r.label for r in rows],
+            stats,
+            names,
+            sure,
+            channel_registry(session, video.channel_id),
+            noise,
+        )
+        for r in rows:
+            got = roles[r.label]
+            r.role, r.role_confidence, r.role_signal = got.role, got.confidence, got.signal
+            report.by_role[got.role] = report.by_role.get(got.role, 0) + 1
+        session.commit()
+        report.videos += 1
+        report.voices += len(rows)
+    return report
 
 
 def _clean_transcript(session: Session, video: Video) -> list[Segment]:
@@ -613,6 +675,7 @@ def name_from_reference(
     tagged = assign_chunk_speakers(session, video_ids=[video.id], merge_gap=merge_gap)
     build_exchanges(session, video_ids=[video.id], merge_gap=merge_gap)
     refresh_turns_chunks(session, video.id)
+    assign_video_roles(session, video_ids=[video.id], merge_gap=merge_gap)
     return NamingReport(reference.video_id, named, unmapped, tagged.chunks_tagged)
 
 
@@ -675,6 +738,7 @@ def set_speaker_names(
     assign_chunk_speakers(session, video_ids=[video.id], merge_gap=merge_gap)
     build_exchanges(session, video_ids=[video.id], merge_gap=merge_gap)
     refresh_turns_chunks(session, video.id)
+    assign_video_roles(session, video_ids=[video.id], merge_gap=merge_gap)
     return named
 
 
@@ -779,4 +843,5 @@ def auto_name_videos(
             assign_chunk_speakers(session, video_ids=[video.id], merge_gap=merge_gap)
             build_exchanges(session, video_ids=[video.id], merge_gap=merge_gap)
             refresh_turns_chunks(session, video.id)
+            assign_video_roles(session, video_ids=[video.id], merge_gap=merge_gap)
     return report

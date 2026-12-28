@@ -398,3 +398,49 @@ rebuilt, 1,859 chunks re-tagged; report `20261228-111845_exchanges.md`).
 s and lose those words (acceptable: they carry no claims; unknown beats wrong). Re-check the
 threshold on the non-Nikhil shows.
 
+## Exp 10: roles per voice (2g v1, 28 Dec 2026)
+
+**Signals measured on the 6 exported episodes** (smoothed speech turns, X1 applied). A hand-off:
+a run answered by another voice for at least 10 s and twice as long (R4).
+
+| episode | host's share of hand-offs | runner-up | ratio |
+|---|---|---|---|
+| -HkBwSazZsM (5-person panel) | Nikhil 0.41 | Varun Mayya 0.19 | 2.2 |
+| 5WOTYJKKits (compilation) | Nikhil 0.59 | Badshah 0.19 | 3.1 |
+| CoolKWgGMiE (compilation) | Nikhil 0.62 | Nilekani 0.12 | 5.2 |
+| gml71dXrRO0 (two guests) | Nikhil 0.62 | Henning Rath 0.23 | 2.7 |
+| O7O204wD82s (one-on-one) | Nikhil 0.89 | Vinod Khosla 0.11 | 8.1 |
+| vPvnzWoK24Q (one-on-one) | Nikhil 0.85 | Nikesh Arora 0.12 | 7.1 |
+
+Speaking share is useless for the host (Nikhil holds 15-30%; Vinod Khosla 83%, Nikesh 84%).
+Narrators can't be told from short guests by behaviour (the panel's played clip: 2% of the
+speech, 3 hand-offs, like Badshah), so role voices come from their names only.
+
+**Rules G1-G6** (`raven.speakers.roles`): non-speech -> none; a role name -> role_voice; the
+`channel_hosts` registry -> host / co-host; else the hand-off leader with share >= 0.35 and
+>= 2x the runner-up -> host; other voices with >= 3% of the speech -> guest once there is a host;
+everything else unknown (a show with no clear host gets no roles rather than guessed ones).
+
+**Result (gold: Nikhil host, narrators role_voice, the panel's video clip and X1 labels none,
+everyone else guest):** behaviour alone 36 right / 0 wrong / 2 unknown (99.2% of speaking time
+right); with Nikhil in the registry, the same. The 2 unknown: the panel's video clip (2% of the
+speech: correct to leave) and Badshah (2.99% of the speech, just under 3%).
+
+**Caveats, stated plainly:**
+- The thresholds (0.35, 2x, 3%) were set after looking at these 6 episodes. The panel's 2.2x is
+  close to the 2x line.
+- All 6 are Nikhil Kamath's shows: one host, no co-host. Co-hosts come only from the registry
+  until a co-hosted show is annotated; recurrence across a channel's episodes is deferred until
+  channels have enough diarized episodes.
+- Both belong to the non-Nikhil re-check.
+
+**Stored:** `video_speakers.role / role_confidence / role_signal` (migration 0008) and the
+`channel_hosts` registry. Roles refresh with diarize, set-name, `name`, `auto-name --apply`
+and `speakers exchanges`; `speakers roles` recomputes them on demand. The exchanges' host (R4,
+`video_host`) now prefers a registry host.
+
+**Confirmed on Yash's database (28 Dec),** with Nikhil Kamath in the registry: `videos=6
+voices=38: guest 24, host 6, none 3, role_voice 3, unknown 2`, voice for voice as offline. Nikhil
+is host by `registry` everywhere, including the two episodes where his name is only probable (by
+voice). The 2 unknown: Badshah (2.99% of the speech) and the panel's played clip.
+

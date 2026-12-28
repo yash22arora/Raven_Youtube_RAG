@@ -137,6 +137,11 @@ defaults to `auto` (turns_v1 where diarized, else pause_v1); diarizing creates t
      turn is credited with nothing (unless verified). Flags 3 labels across 6 episodes, all
      non-people. Re-check (Yash's runs): host 87/2/0 precision 0.64, LLM 98/4/0 precision 0.69;
      host stays. All 6 videos rebuilt on host. Next: 2g roles.
+   - **28 Dec, 2g roles v1 built (questions Exp 10):** 36 right / 0 wrong / 2 unknown on 6
+     episodes by behaviour alone. Migration 0008. **Yash:** `uv run alembic upgrade head`,
+     `uv run raven speakers hosts --channel <Nikhil's channel> --add "Nikhil Kamath"`,
+     `uv run raven speakers roles`, `uv run raven speakers show`. Then Phase 2 needs only the
+     non-Nikhil re-check (annotate 2-3 other shows); 2h faces after Phase 3.
      Then, in order: voice check of short questions -> standing host-vs-LLM re-check ->
      crosstalk rule -> 2g roles -> Phase 3 agent. **Proposed:** an org link (quoted line + description) for unpunctuated
      captions.

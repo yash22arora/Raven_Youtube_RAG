@@ -41,9 +41,9 @@ flowchart TD
         VMATCH["speakers auto-name, N1 voice<br/>cosine >= 0.70 and 0.15 clear of the next person -> probable"]
         LLMNAME["speakers auto-name, N2 LLM<br/>names from title / description / chapters / lines<br/>(must appear there as a phrase; confidence >= 0.8; one name per label)<br/>N4: written only if a line ties it to that voice (self-intro, hand-off, chapter)<br/>or it is the one guest left; else 'to check', not written<br/>probable names never feed voice profiles"]
         SPK["speakers on chunks<br/>people with >= 3 s inside the chunk<br/>(unnamed voices never shown as names)"]
-        HOST["host per video<br/>channel's own person, else most hand-offs"]
+        HOST["host per video<br/>registry host, else channel's own person, else most hand-offs"]
         QTURN["question turns (2f)<br/>hand-offs answered 3 s+ are candidates<br/>LLM labels question + kind from a tagged passage<br/>turns over 45 s need a question ending<br/>(rules = free fallback); asker = diarized speaker"]:::next
-        ROLES["roles per voice (2g)<br/>channel_hosts registry, recurrence, behaviour"]:::planned
+        ROLES["speakers roles (2g)<br/>host / co-host / guest / role_voice / none / unknown<br/>registry (speakers hosts) > hand-offs > not host"]
         EXCH["exchanges (time-anchored)<br/>question span, asker, answerers, kind<br/>stop at conversation cuts (chapter where the people change)<br/>overlapped speech starts no run"]
         TURNS["turns_v2 chunks (default; turns_v1 kept for comparison)<br/>speaker change ends a chunk; question + start of answer together<br/>(questions from the stored exchanges: anyone can ask;<br/>--turns-questions host = old host rule, experiments only);<br/>later parts carry hidden context 'Q (asker): ...'<br/>rebuilt on diarize, naming, speakers exchanges<br/>turns_v2 = turns_v1 + T7: chunks under 40 tokens join a neighbour"]
         FACES["faces from video frames (2h)"]:::planned
@@ -53,6 +53,7 @@ flowchart TD
         VMATCH --> SPK
         LLMNAME --> SPK
         MERGE --> HOST --> EXCH
+        MERGE --> ROLES
         QTURN -.-> EXCH
         ROLES -.-> HOST
         EXCH --> TURNS
@@ -62,10 +63,11 @@ flowchart TD
     TR --> TURNS
 
     %% ---------- storage ----------
-    DB[("Postgres + pgvector<br/>channels, videos, transcripts (raw segments),<br/>transcript_chunks (text, context, topics[], speakers[], embedding, tsvector),<br/>diarizations, video_speakers, people, exchanges (source: host / rules / llm),<br/>embedding_cache, llm_cache")]
+    DB[("Postgres + pgvector<br/>channels, videos, transcripts (raw segments),<br/>transcript_chunks (text, context, topics[], speakers[], embedding, tsvector),<br/>diarizations, video_speakers (+ role), people, channel_hosts, exchanges (source: host / rules / llm),<br/>embedding_cache, llm_cache")]
     TOPICS --> DB
     SPK --> DB
     EXCH --> DB
+    ROLES --> DB
     TURNS --> DB
     EMB["embeddings<br/>text-embedding-3-small, cached by sha256(text)<br/>embedded text = context + text"]
     DB --> EMB --> DB

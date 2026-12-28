@@ -28,6 +28,7 @@ from raven.models import (
     Channel,
     Diarization,
     ExchangeRow,
+    Person,
     Transcript,
     TranscriptChunk,
     Video,
@@ -539,6 +540,8 @@ def speakers_show(
                     who = f"{row.person.name}  {row.attribution}  {row.method or '-'}"
                 if row.label in noise:
                     who = f"non-speech ({who})"
+                if row.role and row.role != "unknown":
+                    who += f"  [{row.role}, {row.role_signal}]"
                 typer.echo(
                     f"  {row.label}  {format_timestamp(row.speaking_seconds)} speaking  {who}"
                 )
@@ -579,6 +582,9 @@ def speakers_exchanges(
         # and every chunker's speaker tags follow the same turns (X1 can drop a label)
         tagged = assign_chunk_speakers(session, video_ids=diarized)
         typer.echo(f"turns_v2 chunks rebuilt: {rechunked}; chunks tagged: {tagged.chunks_tagged}")
+        from raven.speakers.pipeline import assign_video_roles
+
+        assign_video_roles(session, video_ids=diarized)
         if model is not None:
             cost = cost_usd(model.model, model.usage)
             typer.echo(
@@ -709,6 +715,77 @@ def speakers_auto_name(
                 f"model {model.model}: {model.misses} calls, {model.hits} from cache"
                 + (f", about ${cost:.3f}" if cost is not None else "")
             )
+
+
+def _channel(session, ref: str) -> Channel:
+    channel = session.scalar(select(Channel).where(Channel.youtube_channel_id == ref))
+    channel = channel or session.scalar(select(Channel).where(Channel.name == ref))
+    if channel is None:
+        typer.echo(f"no channel with id or name {ref!r}", err=True)
+        raise typer.Exit(1)
+    return channel
+
+
+@speakers_app.command("hosts")
+def speakers_hosts(
+    channel: Annotated[str | None, typer.Option(help="YouTube channel id or exact name")] = None,
+    add: Annotated[str | None, typer.Option(help="Person to list as this channel's host")] = None,
+    co_host: Annotated[bool, typer.Option(help="With --add: list them as a co-host")] = False,
+    remove: Annotated[str | None, typer.Option(help="Person to take off the list")] = None,
+) -> None:
+    """The 2g host registry: who hosts which channel. Without --add/--remove it lists it. Then
+    run `speakers roles` (and `speakers exchanges`, whose host comes from the registry too)."""
+    from raven.models import ChannelHost
+
+    with open_session() as session:
+        if add or remove:
+            if channel is None:
+                raise typer.BadParameter("--channel is needed with --add / --remove")
+            ch = _channel(session, channel)
+            name = (add or remove).strip()
+            person = session.scalar(select(Person).where(Person.name == name))
+            if remove:
+                row = person and session.get(ChannelHost, (ch.id, person.id))
+                if row is None:
+                    typer.echo(f"{name!r} is not listed for {ch.name}", err=True)
+                    raise typer.Exit(1)
+                session.delete(row)
+            else:
+                if person is None:
+                    person = Person(name=name)
+                    session.add(person)
+                    session.flush()
+                row = session.get(ChannelHost, (ch.id, person.id)) or ChannelHost(
+                    channel_id=ch.id, person_id=person.id
+                )
+                row.role = "co-host" if co_host else "host"
+                session.add(row)
+            session.commit()
+        query = select(ChannelHost).join(Channel, Channel.id == ChannelHost.channel_id)
+        if channel is not None:
+            query = query.where(ChannelHost.channel_id == _channel(session, channel).id)
+        rows = session.scalars(query.order_by(Channel.name, ChannelHost.role)).all()
+        for r in rows:
+            typer.echo(f"  {session.get(Channel, r.channel_id).name}: {r.person.name} ({r.role})")
+        if not rows:
+            typer.echo("  (no hosts listed)")
+
+
+@speakers_app.command("roles")
+def speakers_roles(
+    video: Annotated[
+        list[str] | None, typer.Option(help="YouTube video id (repeatable; default: all videos)")
+    ] = None,
+) -> None:
+    """2g: decide each voice's role (host / co-host / guest / role_voice / none / unknown) and
+    store it with its signal. `speakers show` prints them."""
+    from raven.speakers.pipeline import assign_video_roles
+
+    with open_session() as session:
+        ids = _video_db_ids(session, video) if video else None
+        r = assign_video_roles(session, video_ids=ids)
+    counts = ", ".join(f"{k} {v}" for k, v in sorted(r.by_role.items()))
+    typer.echo(f"videos={r.videos} voices={r.voices}: {counts or 'none'}")
 
 
 @speakers_app.command("embed-clips")

@@ -184,8 +184,31 @@ class VideoSpeaker(Base):
     confidence: Mapped[float | None] = mapped_column(Float)
     embedding: Mapped[list[float] | None] = mapped_column(Vector())
     speaking_seconds: Mapped[float] = mapped_column(Float, server_default="0")
+    # 2g: host / co-host / guest / role_voice / none (non-speech) / unknown, how sure, and the
+    # signal that decided it (registry / handoffs / name / not_host / non_speech).
+    role: Mapped[str | None] = mapped_column(String(16))
+    role_confidence: Mapped[float | None] = mapped_column(Float)
+    role_signal: Mapped[str | None] = mapped_column(String(16))
 
     person: Mapped[Person | None] = relationship()
+
+
+class ChannelHost(Base):
+    """2g registry: who hosts a channel (filled once per channel by a human). Matched to a
+    video's voices by name, so it works wherever voice matching or naming found the person."""
+
+    __tablename__ = "channel_hosts"
+
+    channel_id: Mapped[int] = mapped_column(
+        ForeignKey("channels.id", ondelete="CASCADE"), primary_key=True
+    )
+    person_id: Mapped[int] = mapped_column(
+        ForeignKey("people.id", ondelete="CASCADE"), primary_key=True
+    )
+    role: Mapped[str] = mapped_column(String(16), server_default="host")  # host / co-host
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    person: Mapped[Person] = relationship()
 
 
 class ExchangeRow(Base):

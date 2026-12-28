@@ -1400,3 +1400,54 @@ def test_a_non_speech_label_is_credited_with_nothing(db_session, tmp_path, monke
 
     name_label(db_session, video, "SPEAKER_02", "Ghost", attribution="verified")
     assert non_speech(db_session, d) == set()  # a verified person is never dropped
+
+
+# ---------------------------------------------------------------- 2g roles
+
+
+def test_roles_are_stored_and_the_registry_sets_the_host(db_session, tmp_path, monkeypatch):
+    from raven.models import ChannelHost
+    from raven.speakers.pipeline import assign_video_roles, video_host
+
+    video = turns_video(db_session, tmp_path)  # host asks, the guest answers for 20 s
+    name_label(db_session, video, "SPEAKER_01", "Asha", attribution="probable")
+
+    assign_video_roles(db_session)
+    rows = speaker_rows(db_session, video)
+    assert (rows["SPEAKER_00"].role, rows["SPEAKER_00"].role_signal) == ("host", "handoffs")
+    assert rows["SPEAKER_01"].role == "guest"
+
+    # list the guest as the channel's host: the registry beats behaviour, everywhere
+    asha = db_session.scalar(select(Person).where(Person.name == "Asha"))
+    db_session.add(ChannelHost(channel_id=video.channel_id, person_id=asha.id))
+    db_session.flush()
+    assign_video_roles(db_session)
+    db_session.expire_all()
+    rows = speaker_rows(db_session, video)
+    assert (rows["SPEAKER_01"].role, rows["SPEAKER_01"].role_signal) == ("host", "registry")
+    assert rows["SPEAKER_00"].role == "guest"
+    turns = named_turns(db_session, video)
+    assert video_host(db_session, video, turns) == "Asha"
+
+    use_session(monkeypatch, db_session)
+    shown = CliRunner().invoke(cli.app, ["speakers", "show", "--video", video.youtube_video_id])
+    assert "[host, registry]" in shown.output
+
+
+def test_cli_hosts_adds_lists_and_removes(db_session, tmp_path, monkeypatch):
+    video = _talk_video(db_session, tmp_path)
+    channel = video.channel
+    use_session(monkeypatch, db_session)
+    run = CliRunner().invoke
+
+    added = run(cli.app, ["speakers", "hosts", "--channel", channel.name, "--add", "Nikhil Kamath"])
+    assert added.exit_code == 0, added.output
+    assert f"{channel.name}: Nikhil Kamath (host)" in added.output
+    co = run(cli.app, ["speakers", "hosts", "--channel", channel.name, "--add", "Ana", "--co-host"])
+    assert "Ana (co-host)" in co.output
+    gone = run(cli.app, ["speakers", "hosts", "--channel", channel.name, "--remove", "Ana"])
+    assert "Ana" not in gone.output
+    roles = run(cli.app, ["speakers", "roles"])
+    assert roles.exit_code == 0 and "voices=" in roles.output
+    bad = run(cli.app, ["speakers", "hosts", "--channel", "nope", "--add", "X"])
+    assert bad.exit_code == 1
