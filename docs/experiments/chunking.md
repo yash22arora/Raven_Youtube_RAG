@@ -365,3 +365,75 @@ Questions that differ or miss (first relevant rank; - = not in the top 50):
 - Next lever: put the chunk's chapter title (`transcript_chunks.topics`, already stored) into
   the embedded text (contextual retrieval), for every chunker alike. Proposed as Exp 6.
 
+## Exp 6: chapter titles at index time vs query time (28 Dec 2026)
+
+**Why:** Exp 5's two qa misses had the right answer chunks, but the topic ("IT services", "AI")
+lived only in the host's setup or the chapter title. Chapter titles are already stored on every
+chunk (`transcript_chunks.topics`).
+
+**Design (discussed with Yash):** not a chunker variant. Two retrieval variants on the same
+turns_v2 chunks, benchmarked side by side:
+- `turns_v2@topics` (index time): embed "chapter titles / context / text". Joint vector: the
+  topic and the content match together.
+- `turns_v2@chapter0.2` (query time): chunk vectors unchanged; each distinct chapter title gets a
+  vector; score = cos(q, chunk) + 0.2 * best cos(q, chunk's chapters); no chapter = no bonus.
+  Tunable without re-embedding; titles can be clickbait and can be down-weighted.
+- The weight 0.2 is fixed in advance. A sweep (0.1, 0.3) is reported only as a sensitivity check:
+  tuning w on 49 questions would fit the benchmark.
+- Neither fixes context that's only in the host's setup a turn earlier; only extending `context`
+  at index time could.
+- Videos without chapters fall back to plain chunks in both.
+
+Both score in memory with exact cosine; nothing new is stored on the chunks. If one wins, its
+production home is the indexing step (an embedding recipe) or the retriever, not a chunker.
+
+### Result (Yash's runs: `20261228-094123`, sensitivity `20261228-094221`; 49 questions)
+
+| variant | hit@5 | MRR | recall@5 | MAP@5 | coverage@5 | tokens@5 | coverage@800 | purity |
+|---|---|---|---|---|---|---|---|---|
+| pause_v1 | 0.816 | 0.667 | 0.707 | 0.549 | 0.747 | 1135 | 0.630 | 0.712 |
+| turns_v2 | 0.816 | 0.650 | 0.680 | 0.519 | 0.692 | 830 | 0.652 | 0.820 |
+| turns_v2@topics | 0.796 | 0.624 | 0.687 | 0.504 | 0.693 | 835 | 0.661 | 0.827 |
+| turns_v2@chapter0.2 | 0.796 | 0.652 | 0.677 | 0.530 | 0.686 | 862 | 0.686 | 0.819 |
+| turns_v2@chapter0.1 (sensitivity) | 0.816 | 0.674 | 0.687 | 0.546 | 0.694 | 850 | 0.669 | 0.820 |
+| turns_v2@chapter0.3 (sensitivity) | 0.796 | 0.649 | 0.677 | 0.534 | 0.686 | 857 | 0.686 | 0.819 |
+
+1,776 new embeddings (the @topics texts). Paired bootstrap against turns_v2 (95% CI):
+@topics hit -0.020 [-0.102, +0.041], MRR -0.026 [-0.110, +0.057]; @chapter0.2 hit -0.020
+[-0.061, 0.000], MRR +0.002 [-0.041, +0.045], coverage@800 +0.034 [-0.032, +0.101]. No winner.
+
+Ranks that moved (turns_v2 -> @topics -> @chapter0.2; - = not in the top 50):
+
+| question | turns_v2 | @topics | @chapter0.2 |
+|---|---|---|---|
+| pod_khosla_it_services | - | **1** | 42 |
+| pod_kamath_marriage_ranbir | 39 | **7** | 28 |
+| pod_arora_long_short | - | 30 | - |
+| pod_bedi_dailyhunt | 3 | 25 | 8 |
+| pod_khosla_ai_tutor | 6 | 19 | 6 |
+| pod_khosla_billion_ten | 1 | 5 | 1 |
+| pod_mayya_nvidia | 1 | 5 | 2 |
+| pod_mayya_altman_prepper | 1 | 4 | 2 |
+| pod_rath_nickel_cycles | 2 | 4 | 2 |
+| pod_kamath_relationships_badshah | 37 | 33 | 42 |
+| pod_mayya_india_disrupted | 14 | 15 | 14 |
+
+**Reading:**
+- **@topics does what it was built for and breaks other things.** It is the only variant that
+  finds the IT-services answer (- -> 1) and lifts Ranbir (39 -> 7): the joint vector works when
+  the chapter title names the chunk's topic. But where a chapter is broader than the chunk, the
+  title pulls the vector toward the chapter's theme and specific facts sink (Dailyhunt 3 -> 25,
+  the AI tutor 6 -> 19, billion-dollar company 1 -> 5). Net: a wash.
+- **@chapter fusion behaves as predicted:** it lifts every chunk of a matching chapter alike, so
+  it can't pick the IT-services chunk out of its chapter (42), and costs a little elsewhere. The
+  0.1 / 0.2 / 0.3 sweep moves nothing outside noise.
+- **Decision: neither is adopted; turns_v2 stays plain.** The chapter signal is real but must
+  not replace the plain vector.
+- **For Phase 3:** use the two as separate legs, not one vector: plain dense + topic dense (+
+  BM25 for one-line facts like Banga's "MasterCard") fused by rank (RRF), then a reranker that
+  reads chapter title + chunk. @topics then adds the IT-services answer to the candidates
+  without pushing Dailyhunt out. India-disrupted (14 in every variant) and Badshah (33-44) are
+  untouched by chapters; they're for the agent (`get_exchange`) and the reranker.
+- Benchmark size: 49 questions now give CIs of about +/-0.05 on MRR between related variants;
+  still too wide for small effects.
+

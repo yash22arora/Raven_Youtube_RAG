@@ -243,3 +243,58 @@ def test_speaker_purity_is_absent_when_the_gold_video_has_no_diarization(db_sess
 
     assert "speaker_purity" not in result.questions["fine"][0].scores
     assert "speaker_purity" not in result.aggregates["fine"]
+
+
+# ---------------------------------------------------------------- retrieval variants (Exp 6)
+
+
+@pytest.fixture
+def chaptered(db_session):
+    """c2 and c1 say nothing about nvidia, but c1 sits in the chapter "Nvidia results"."""
+    video = make_video(db_session, make_channel(db_session))
+    news = make_chunk(db_session, video, text="nvidia old news", start=0, end=20, chunker="v")
+    other = make_chunk(db_session, video, text="margins elsewhere", chunk_index=1, start=80,
+                       end=100, chunker="v")  # fmt: skip
+    answer = make_chunk(db_session, video, text="margins are up", chunk_index=2, start=20,
+                        end=60, chunker="v")  # fmt: skip
+    answer.topics = ["Nvidia results"]
+    db_session.flush()
+    q = BenchQuestion(
+        "q", "How is nvidia doing?", "well", "opinion", [GoldSpan(video.youtube_video_id, 20, 60)]
+    )
+    return [q], (news, other, answer)
+
+
+def test_parse_variant():
+    from raven.bench.runner import VariantError, parse_variant
+
+    assert parse_variant("turns_v2").plain
+    assert parse_variant("turns_v2@topics").recipe == "topics"
+    got = parse_variant("turns_v2@chapter0.2")
+    assert (got.chunker, got.chapter_weight, got.spec) == ("turns_v2", 0.2, "turns_v2@chapter0.2")
+    for bad in ("turns_v2@chapter", "turns_v2@chapter2", "turns_v2@bm25"):
+        with pytest.raises(VariantError):
+            parse_variant(bad)
+
+
+def test_topics_variant_embeds_the_chapter_title_with_the_chunk(db_session, chaptered):
+    questions, (news, _, _) = chaptered
+    news.text = "tesla news"  # leave no chunk that says nvidia
+    db_session.flush()
+    embedder = KeywordEmbedder()
+    result = run_chunker_benchmark(db_session, questions, ["v", "v@topics"], embedder, k=1)
+
+    assert result.questions["v"][0].first_relevant_rank == 3  # nothing ties it to nvidia
+    assert result.questions["v@topics"][0].first_relevant_rank == 1  # its chapter does
+    assert any("Nvidia results\n\nmargins are up" in t for call in embedder.calls for t in call)
+
+
+def test_chapter_variant_adds_a_weighted_chapter_score(db_session, chaptered):
+    questions, (news, other, answer) = chaptered
+    result = run_chunker_benchmark(db_session, questions, ["v", "v@chapter0.5"], KeywordEmbedder())
+
+    plain = [c["chunk_id"] for c in result.questions["v"][0].top_k]
+    fused = [c["chunk_id"] for c in result.questions["v@chapter0.5"][0].top_k]
+    assert plain == [news.id, other.id, answer.id]
+    assert fused == [news.id, answer.id, other.id]  # 0 + 0.5 * 1 beats 0; still below 1.0
+    assert "v@chapter0.5" in render_markdown(result)

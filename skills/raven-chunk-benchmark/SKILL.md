@@ -20,6 +20,10 @@ description: Run and interpret Raven's chunking benchmark (golden time-range que
    `uv run raven ingest chunk --chunker turns_v2`. Since Exp 4 turns_v2 is the default for
    diarized videos and what diarizing / naming refresh; to compare against turns_v1, rebuild it
    first with `--chunker turns_v1 --rechunk`.
+   Retrieval variants (Exp 6) benchmark like a chunker on the same chunks:
+   `--chunker turns_v2@topics` embeds "chapter titles + context + text" (index time);
+   `--chunker turns_v2@chapter0.2` adds 0.2 x the best cosine to the chunk's chapter titles at
+   query time. Both score in memory; nothing is stored on the chunks.
    A chunk with a `context` (`turns_v1`) is embedded as `context + blank line + text`; `text`
    stays the quote, and token counts / budgets count `text` only.
    Embeddings are cached; a re-run on the same chunks and questions costs nothing.

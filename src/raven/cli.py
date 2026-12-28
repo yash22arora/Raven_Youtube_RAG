@@ -1000,7 +1000,11 @@ def bench_chunkers(
     candidates: Annotated[int, typer.Option(help="Nearest chunks fetched per question")] = 50,
     chunker: Annotated[
         list[str] | None,
-        typer.Option(help="Chunker to benchmark (repeatable; default: all with chunks)"),
+        typer.Option(
+            help="Chunker to benchmark (repeatable; default: all with chunks). Retrieval "
+            "variants: <chunker>@topics (chapter titles embedded with each chunk) or "
+            "<chunker>@chapter<w> (query-time chapter fusion, e.g. turns_v2@chapter0.2)"
+        ),
     ] = None,
     out: Annotated[Path, typer.Option(help="Where to write the reports")] = Path("bench/results"),
 ) -> None:
@@ -1024,7 +1028,16 @@ def bench_chunkers(
         raise typer.Exit(1)
     with open_session() as session:
         if chunker:
-            names = [check_chunker(c) for c in chunker]
+            from raven.bench.runner import VariantError, parse_variant
+
+            names = []
+            for c in chunker:
+                try:
+                    check_chunker(parse_variant(c).chunker)
+                except VariantError as exc:
+                    typer.echo(str(exc), err=True)
+                    raise typer.Exit(1) from exc
+                names.append(c)
         else:
             names = list(
                 session.scalars(select(TranscriptChunk.chunker).distinct().order_by("chunker"))

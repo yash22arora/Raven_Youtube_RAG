@@ -120,6 +120,11 @@ defaults to `auto` (turns_v1 where diarized, else pause_v1); diarizing creates t
      three tie on hit@5 (0.818); turns_v2 beats turns_v1 on MRR (+0.048, CI clear of 0). qa misses
      are a context gap (topic only in the setup or the chapter title). **Proposed Exp 6:**
      embed the chapter title with each chunk.
+     **Built 28 Dec (Exp 6):** `bench chunkers --chunker turns_v2@topics` (index time) and
+     `--chunker turns_v2@chapter0.2` (query time). **Yash:** run both next to turns_v2 and pause_v1.
+     **Result:** no winner (CIs span 0). @topics finds the IT-services answer (- -> 1) but sinks
+     specific facts under broad chapters; @chapter fusion can't pick a chunk within a chapter.
+     Neither adopted. Phase 3 plan: plain + topic dense + BM25 legs, RRF, then a reranker.
      Then, in order: voice check of short questions -> standing host-vs-LLM re-check ->
      crosstalk rule -> 2g roles -> Phase 3 agent. **Proposed:** an org link (quoted line + description) for unpunctuated
      captions.
