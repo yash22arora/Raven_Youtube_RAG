@@ -66,8 +66,8 @@ Exchanges are built with the **host rules** (`question_labeler = "host"`), decid
 
 | labeler (3 annotated episodes, pyannote turns) | asker right / wrong | correct recall | precision | cost |
 |---|---|---|---|---|
-| host | 87 / 2 | 0.70 | 0.61 | free |
-| llm (gpt-4.1-mini, prompt v1 + Q5 guard) | 99 / 4 | 0.80 | 0.65 | ~$0.04 per episode uncached |
+| host | 87 / 2 | 0.70 | 0.64 | free |
+| llm (gpt-4.1-mini, prompt v1 + Q5 guard) | 98 / 4 | 0.79 | 0.69 | ~$0.04 per episode uncached |
 
 Switch rule: the LLM becomes the default only when its wrong askers are no higher than the host
 rules' on the same gold, and the extra recall is worth its cost at the channel count we ingest
@@ -76,6 +76,7 @@ rules' on the same gold, and the extra recall is worth its cost at the channel c
 `docs/experiments/questions.md`) whenever any of these changes:**
 - ~~the voice check of short questions lands~~ done 28 Dec (questions Exp 8): no rule adopted,
   re-check unchanged (host 87 / 2, LLM 99 / 4), host stays
+- ~~X1 non-speech labels~~ done 28 Dec (questions Exp 9): host 87 / 2, LLM 98 / 4, host stays
 - a new chunker or retrieval change in the benchmark (stored exchanges shape turns_v2 chunks)
 - new annotated shows (non-Nikhil formats) are added to `bench/diarization/`: the next expected trigger
 - the question prompt, `question_model`, candidate rules (Q1-Q6) or run rules (R2b, R7) change

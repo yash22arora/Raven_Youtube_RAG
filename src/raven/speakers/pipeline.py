@@ -29,7 +29,7 @@ Rules (the tests check them):
 
 import logging
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from itertools import combinations
 from pathlib import Path
@@ -69,7 +69,13 @@ from raven.speakers.questions import (
     rule_label,
 )
 from raven.speakers.reference import Reference
-from raven.speakers.turns import MERGE_GAP_SECONDS, Turn, merge_turns, speakers_for_span
+from raven.speakers.turns import (
+    MERGE_GAP_SECONDS,
+    Turn,
+    merge_turns,
+    non_speech_labels,
+    speakers_for_span,
+)
 from raven.youtube.audio import AudioFetchError, AudioSource, find_audio
 from raven.youtube.transcripts import TranscriptBlocked
 
@@ -304,19 +310,44 @@ def speaker_names_for_span(
     return result
 
 
-def video_turns(diarization: Diarization, merge_gap: float = MERGE_GAP_SECONDS) -> list[Turn]:
-    """The turns to READ for a video: pyannote's raw turns with short pauses merged (T1)."""
-    return merge_turns([Turn.from_dict(d) for d in diarization.turns], merge_gap)
+def video_turns(
+    diarization: Diarization,
+    merge_gap: float = MERGE_GAP_SECONDS,
+    drop: Iterable[str] = (),
+) -> list[Turn]:
+    """The turns to READ for a video: pyannote's raw turns with short pauses merged (T1),
+    without the labels in `drop` (X1 non-speech labels; see `speech_turns`)."""
+    dropped = set(drop)
+    raw = [Turn.from_dict(d) for d in diarization.turns]
+    return merge_turns([t for t in raw if t.label not in dropped], merge_gap)
+
+
+def non_speech(session: Session, diarization: Diarization) -> set[str]:
+    """X1 for one video: labels that average under 0.5 s a turn, unless a verified person."""
+    verified = session.scalars(
+        select(VideoSpeaker.label).where(
+            VideoSpeaker.video_id == diarization.video_id, VideoSpeaker.attribution == "verified"
+        )
+    ).all()
+    return non_speech_labels([Turn.from_dict(d) for d in diarization.turns], keep=verified)
+
+
+def speech_turns(
+    session: Session, diarization: Diarization, merge_gap: float = MERGE_GAP_SECONDS
+) -> list[Turn]:
+    """The turns everything downstream reads (exchanges, chunk speakers, turns chunkers,
+    naming evidence): `video_turns` without the non-speech labels (X1)."""
+    return video_turns(diarization, merge_gap, drop=non_speech(session, diarization))
 
 
 def video_speaker_context(
     session: Session, video_id: int, merge_gap: float = MERGE_GAP_SECONDS
 ) -> tuple[list[Turn], dict[str, str]] | None:
-    """(smoothed turns, label -> name) for a diarized video, else None."""
+    """(smoothed speech turns, label -> name) for a diarized video, else None."""
     diarization = session.scalar(select(Diarization).where(Diarization.video_id == video_id))
     if diarization is None:
         return None
-    return video_turns(diarization, merge_gap), display_names(session, video_id)
+    return speech_turns(session, diarization, merge_gap), display_names(session, video_id)
 
 
 def named_turns(
@@ -694,14 +725,15 @@ def auto_name_videos(
     for diarization in session.scalars(query).all():
         video = session.get(Video, diarization.video_id)
         rows = session.scalars(select(VideoSpeaker).where(VideoSpeaker.video_id == video.id)).all()
-        unknown = [r for r in rows if r.attribution == "unknown"]
+        noise = non_speech(session, diarization)  # X1: never named
+        unknown = [r for r in rows if r.attribution == "unknown" and r.label not in noise]
         if not unknown:
             continue
         report.videos += 1
         taken = {r.person.name for r in rows if r.person is not None and r.attribution != "unknown"}
         ev = label_evidence(
             _clean_transcript(session, video),
-            video_turns(diarization, merge_gap),
+            video_turns(diarization, merge_gap, drop=noise),
             names=display_names(session, video.id),
             chapters=video.chapters or [],
         )

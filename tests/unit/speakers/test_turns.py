@@ -108,3 +108,18 @@ def test_chains_and_overlapping_same_label_turns_merge():
 
     turns = [Turn(0, 2, A), Turn(1.5, 3, A), Turn(3.5, 4, A), Turn(4.5, 6, A)]
     assert merge_turns(turns, max_gap=1.0) == [Turn(0, 6, A)]
+
+
+# X1: non-speech labels
+
+
+def test_labels_averaging_under_half_a_second_are_non_speech():
+    from raven.speakers.turns import non_speech_labels
+
+    turns = [Turn(0, 10, "A"), Turn(10, 12, "B"), Turn(12, 12.9, "B")]  # B averages 1.45 s
+    turns += [Turn(5 + i, 5.3 + i, "X") for i in range(4)]  # X: 0.3 s slivers inside A
+    turns += [Turn(20, 23.3, "X")]
+    assert non_speech_labels(turns[:7]) == {"X"}
+    # a longer stray turn lifts the mean (4 x 0.3 + 3.3) / 5 = 0.9 s: then X counts as speech
+    assert non_speech_labels(turns) == set()
+    assert non_speech_labels(turns[:7], keep=["X"]) == set()  # a verified person is never dropped

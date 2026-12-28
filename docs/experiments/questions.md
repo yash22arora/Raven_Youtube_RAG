@@ -346,3 +346,55 @@ speaker check (play a clip, confirm a voice) and per-clip voice votes in naming 
 LLM-labelled exchanges scored 0.778 hit@5 vs 0.815 on host-labelled ones (27 questions, within
 noise), so the chunker gives no reason to switch either. Next trigger: non-Nikhil shows.
 
+## Exp 9: non-speech labels (X1, 28 Dec 2026)
+
+**Problem:** pyannote sometimes makes a "voice" out of overlapping speech, music or a stray mic.
+vPvnzWoK24Q's SPEAKER_01: 164 fragments, 49 s, matches nobody (cosine 0.05-0.18). It became an
+asker (21:03, 26:06), a naming candidate and a chunk speaker.
+
+**First idea, rejected on the data:** "a label with no turn of 2 s or more". SPEAKER_01 has a
+3.3 s turn, and real compilation guests have short longest turns (Kumar Birla 4.6 s, Elon Musk
+5.3 s, A R Rehman 6.5 s), so no longest-turn threshold separates them.
+
+**What separates them: the average raw turn.** All 38 voices of the 6 exported episodes:
+
+| | average turn | overlap with others | longest turn |
+|---|---|---|---|
+| not a person (3): vPvnzWoK24Q SPEAKER_01 (crosstalk), O7O204wD82s SPEAKER_02 (intro music, no words), gml71dXrRO0 "Narrator" (13 s, probably Nikhil on another mic) | 0.25-0.37 s | 0.10-0.23 | 0.9-3.3 s |
+| real people (35) | 0.88 s (Badshah) to 10.2 s | 0.00-0.14 | 4.6 s and up |
+
+**Rule X1:** a label whose raw turns average under 0.5 s is non-speech, unless it is a verified
+person. Its turns are dropped where turns are READ (exchanges, chunk speakers, turns_v2 chunks,
+naming evidence; raw turns stay stored). Its words stay in the transcript and chunks, credited to
+nobody. Slivers are not reassigned to the voice they overlap: that is the 1 s guess Exp 8 showed
+voice can't make. `speakers show` marks it `non-speech`; `export-turns` lists it.
+
+**Effect, offline (3 annotated episodes, strict scorer):**
+- host labeler: 145 -> 138 exchanges, asker right / wrong / unknown 87 / 2 / 0 unchanged,
+  precision 0.61 -> 0.64 (7 junk exchanges gone).
+- LLM labeler: 17 prompts change (the dropped label no longer appears in passages), so its offline
+  numbers are incomplete; it needs a real run (17 calls, about a cent).
+
+**Confirmed on Yash's runs (28 Dec):** `speakers show` marks exactly the 3 voices non-speech
+(vPvnzWoK24Q SPEAKER_01, gml71dXrRO0 SPEAKER_00 "Narrator" probable, O7O204wD82s SPEAKER_02);
+no named person is touched.
+
+**Standing re-check (X1 changes the runs), `bench exchanges`, strict scorer:**
+
+| labeler | exchanges | asker right / wrong / unknown | correct recall | precision | cost |
+|---|---|---|---|---|---|
+| host, before X1 | 145 | 87 / 2 / 0 | 0.70 | 0.61 | free |
+| **host, X1** | 138 | 87 / 2 / 0 | 0.70 | **0.64** | free |
+| llm, before X1 | 159 | 99 / 4 / 1 | 0.80 | 0.65 | |
+| **llm, X1** | 147 | 98 / 4 / 0 | 0.79 | **0.69** | 17 calls, $0.006 |
+
+X1 removes junk exchanges for both labelers (7 and 12) and the one unknown asker, without
+losing a right asker for host (llm loses 1, 99 -> 98). **Host stays the default:** the LLM still
+has 4 wrong askers against 2. All 6 videos are back on host (503 exchanges, 656 turns_v2 chunks
+rebuilt, 1,859 chunks re-tagged; report `20261228-111845_exchanges.md`).
+
+
+**Risks:** 3 non-person examples; a co-host who only says "right" / "yes" could average under 0.5
+s and lose those words (acceptable: they carry no claims; unknown beats wrong). Re-check the
+threshold on the non-Nikhil shows.
+

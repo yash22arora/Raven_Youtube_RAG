@@ -19,7 +19,7 @@ stay the text; each caption line / chunk gets the speaker(s) whose turns overlap
 ```bash
 uv run raven speakers fetch-audio --video VIDEO_ID     # audio -> data/audio/VIDEO_ID.mp3 (48 kbps, 16 kHz mono, ~22 MB/h)
 uv run raven speakers diarize --video VIDEO_ID         # pyannote turns + voice embeddings; tags chunks
-uv run raven speakers show --video VIDEO_ID            # labels, speaking time, who (if named)
+uv run raven speakers show --video VIDEO_ID            # labels, speaking time, who (if named); "non-speech" = credited to nobody (X1)
 ```
 
 `scripts/diarize_video.sh VIDEO_ID [VIDEO_ID...]` runs the three in order. If an audio download

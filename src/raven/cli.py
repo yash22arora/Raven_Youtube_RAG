@@ -515,10 +515,16 @@ def speakers_show(
         list[str] | None, typer.Option(help="YouTube video id (repeatable; default: all videos)")
     ] = None,
 ) -> None:
-    """Per video: the speaker labels, speaking time and who they are (if known)."""
+    """Per video: the speaker labels, speaking time and who they are (if known). A label marked
+    `non-speech` averages under 0.5 s a turn (crosstalk, music): its words are credited to
+    nobody (X1)."""
+    from raven.speakers.pipeline import non_speech
+
     with open_session() as session:
         ids = _video_db_ids(session, video)
         for v in session.scalars(select(Video).where(Video.id.in_(ids)).order_by(Video.id)):
+            d = session.scalar(select(Diarization).where(Diarization.video_id == v.id))
+            noise = non_speech(session, d) if d is not None else set()
             rows = session.scalars(
                 select(VideoSpeaker)
                 .where(VideoSpeaker.video_id == v.id)
@@ -531,6 +537,8 @@ def speakers_show(
                 who = row.attribution
                 if row.person is not None and row.attribution != "unknown":
                     who = f"{row.person.name}  {row.attribution}  {row.method or '-'}"
+                if row.label in noise:
+                    who = f"non-speech ({who})"
                 typer.echo(
                     f"  {row.label}  {format_timestamp(row.speaking_seconds)} speaking  {who}"
                 )
@@ -568,7 +576,9 @@ def speakers_exchanges(
         diarized = ids or list(session.scalars(select(Diarization.video_id)))
         rechunked = sum(refresh_turns_chunks(session, vid) for vid in diarized)
         session.commit()
-        typer.echo(f"turns_v2 chunks rebuilt: {rechunked}")
+        # and every chunker's speaker tags follow the same turns (X1 can drop a label)
+        tagged = assign_chunk_speakers(session, video_ids=diarized)
+        typer.echo(f"turns_v2 chunks rebuilt: {rechunked}; chunks tagged: {tagged.chunks_tagged}")
         if model is not None:
             cost = cost_usd(model.model, model.usage)
             typer.echo(
@@ -605,7 +615,7 @@ def speakers_export_turns(
     """Write each diarized video's pyannote turns, names and chapters, plus the LLM answer cache,
     as JSON, so end-to-end speaker work can be analysed away from the database."""
     from raven.models import LLMCache
-    from raven.speakers.pipeline import display_names, named_turns
+    from raven.speakers.pipeline import display_names, named_turns, non_speech
 
     out.mkdir(parents=True, exist_ok=True)
     n = 0
@@ -620,7 +630,8 @@ def speakers_export_turns(
                 "model": d.model,
                 "turns_raw": d.turns,
                 "names": display_names(session, video.id),
-                "turns_named": [t.to_dict() for t in named],
+                "turns_named": [t.to_dict() for t in named],  # without non-speech labels
+                "non_speech": sorted(non_speech(session, d)),
                 "chapters": video.chapters,
                 # per pyannote label: who it is (if named), how sure, and its voice embedding
                 "speakers": [

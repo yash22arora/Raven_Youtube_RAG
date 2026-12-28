@@ -30,7 +30,7 @@ Rules (the tests check each one):
     P2. Most speaking time first; ties go to the label whose first overlapping turn starts first.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from raven.ingest.types import Segment
@@ -96,6 +96,29 @@ def speakers_for_span(
     """Labels speaking inside [start, end], most speaking time first (P1-P2)."""
     needed = min(min_overlap_seconds, end - start)
     return [label for label, s in _ranked_labels(turns, start, end) if s > 0 and s >= needed]
+
+
+# A label whose raw turns average under this is not a person (crosstalk, music, a stray mic).
+# Across 38 voices in 6 episodes: the 3 non-people average 0.25-0.37 s, every real person
+# 0.88 s or more (Badshah, an interjector, is lowest). See docs/experiments/questions.md, Exp 9.
+NON_SPEECH_MEAN_SECONDS = 0.5
+
+
+def non_speech_labels(raw_turns: Sequence[Turn], keep: Iterable[str] = ()) -> set[str]:
+    """X1: labels whose raw turns average under NON_SPEECH_MEAN_SECONDS, except those in `keep`
+    (verified people). Their words stay in the transcript but are credited to nobody: no name,
+    never an asker or answerer, not a chunk speaker, skipped by naming."""
+    total: dict[str, float] = {}
+    count: dict[str, int] = {}
+    for t in raw_turns:
+        total[t.label] = total.get(t.label, 0.0) + (t.end - t.start)
+        count[t.label] = count.get(t.label, 0) + 1
+    kept = set(keep)
+    return {
+        lab
+        for lab, n in count.items()
+        if lab not in kept and total[lab] / n < NON_SPEECH_MEAN_SECONDS
+    }
 
 
 def merge_turns(turns: Sequence[Turn], max_gap: float = MERGE_GAP_SECONDS) -> list[Turn]:

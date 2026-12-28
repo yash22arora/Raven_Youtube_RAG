@@ -1022,7 +1022,7 @@ def test_cli_exchanges_rebuilds_and_shows(db_session, tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     assert result.output == (
         "videos=1 exchanges=1 labeler=host\n"
-        "turns_v2 chunks rebuilt: 1\n"
+        "turns_v2 chunks rebuilt: 1; chunks tagged: 1\n"
         "WTF with a guest\n"
         "  00:00-01:00  Q 00:00-00:40  Nikhil Kamath -> SPEAKER_01  [qa]\n"
     )
@@ -1362,3 +1362,41 @@ def test_cli_set_name_takes_label_name_pairs(db_session, tmp_path, monkeypatch):
         cli.app, ["speakers", "set-name", "--video", video.youtube_video_id, "SPEAKER_01"]
     )
     assert bad.exit_code != 0
+
+
+# ---------------------------------------------------------------- X1 non-speech labels
+
+
+def test_a_non_speech_label_is_credited_with_nothing(db_session, tmp_path, monkeypatch):
+    from raven.speakers.pipeline import non_speech, video_speaker_context
+
+    video = turns_video(db_session, tmp_path, diarize=False)
+    turns = [
+        Turn(0.0, 4.0, "SPEAKER_00"),
+        Turn(4.0, 24.0, "SPEAKER_01"),
+        Turn(24.0, 28.0, "SPEAKER_00"),
+        Turn(28.0, 32.0, "SPEAKER_01"),
+    ]
+    slivers = [Turn(s, s + 0.3, "SPEAKER_02") for s in (3.8, 10.0, 20.0, 23.9, 27.9)]
+    give_audio(tmp_path, "a")
+    diarize_videos(db_session, FakeDiarizer(turns + slivers, {}), tmp_path)
+    name_label(db_session, video, "SPEAKER_00", "Nikhil Kamath")
+    name_label(db_session, video, "SPEAKER_02", "Ghost", attribution="probable")
+    d = db_session.scalar(select(Diarization).where(Diarization.video_id == video.id))
+
+    assert non_speech(db_session, d) == {"SPEAKER_02"}
+    smoothed, _ = video_speaker_context(db_session, video.id)
+    assert {t.label for t in smoothed} == {"SPEAKER_00", "SPEAKER_01"}
+    build_exchanges(db_session, labeler="rules")
+    assign_chunk_speakers(db_session)
+    askers = {e.asker for e in db_session.scalars(select(ExchangeRow))}
+    answerers = {a for e in db_session.scalars(select(ExchangeRow)) for a in e.answerers}
+    tags = {s for c in db_session.scalars(select(TranscriptChunk)) for s in c.speakers}
+    assert "Ghost" not in askers | answerers | tags
+
+    use_session(monkeypatch, db_session)
+    shown = CliRunner().invoke(cli.app, ["speakers", "show", "--video", "a"])
+    assert "non-speech (Ghost  probable" in shown.output
+
+    name_label(db_session, video, "SPEAKER_02", "Ghost", attribution="verified")
+    assert non_speech(db_session, d) == set()  # a verified person is never dropped

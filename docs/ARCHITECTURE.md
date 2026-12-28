@@ -36,7 +36,7 @@ flowchart TD
         direction TB
         AUDIO["speakers fetch-audio<br/>yt-dlp -> 48 kbps 16 kHz mono MP3"]
         DIAR["speakers diarize<br/>pyannote community-1 on the Mac<br/>turns + one voice embedding per label"]
-        MERGE["merge same-speaker pauses <= 1 s<br/>(at read time; raw turns stay stored)"]
+        MERGE["merge same-speaker pauses <= 1 s<br/>drop non-speech labels (X1: turns average < 0.5 s,<br/>unless verified)<br/>(at read time; raw turns stay stored)"]
         NAME["speakers name --from-reference<br/>human annotation -> label = person (verified)<br/>or speakers set-name LABEL=NAME (by ear, verified)<br/>voice profile = mean of verified samples"]
         VMATCH["speakers auto-name, N1 voice<br/>cosine >= 0.70 and 0.15 clear of the next person -> probable"]
         LLMNAME["speakers auto-name, N2 LLM<br/>names from title / description / chapters / lines<br/>(must appear there as a phrase; confidence >= 0.8; one name per label)<br/>N4: written only if a line ties it to that voice (self-intro, hand-off, chapter)<br/>or it is the one guest left; else 'to check', not written<br/>probable names never feed voice profiles"]

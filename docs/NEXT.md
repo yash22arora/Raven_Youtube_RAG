@@ -133,6 +133,10 @@ defaults to `auto` (turns_v1 where diarized, else pause_v1); diarizing creates t
      (1-2 s 58%, under 1 s 0/5; mostly the neighbouring voice). The pre-set rule changes no scored
      asker, so it isn't adopted. Standing re-check: host 87/2/0 vs LLM 99/4/1, host stays.
      Next: crosstalk rule, then 2g roles; non-Nikhil shows (Yash) for the next re-check.
+   - **28 Dec, X1 non-speech labels built (questions Exp 9):** a label averaging under 0.5 s a
+     turn is credited with nothing (unless verified). Flags 3 labels across 6 episodes, all
+     non-people. Re-check (Yash's runs): host 87/2/0 precision 0.64, LLM 98/4/0 precision 0.69;
+     host stays. All 6 videos rebuilt on host. Next: 2g roles.
      Then, in order: voice check of short questions -> standing host-vs-LLM re-check ->
      crosstalk rule -> 2g roles -> Phase 3 agent. **Proposed:** an org link (quoted line + description) for unpunctuated
      captions.
