@@ -125,6 +125,14 @@ defaults to `auto` (turns_v1 where diarized, else pause_v1); diarizing creates t
      **Result:** no winner (CIs span 0). @topics finds the IT-services answer (- -> 1) but sinks
      specific facts under broad chapters; @chapter fusion can't pick a chunk within a chapter.
      Neither adopted. Phase 3 plan: plain + topic dense + BM25 legs, RRF, then a reranker.
+   - **28 Dec, voice check step 1 (questions Exp 8): measure first.** `speakers embed-clips`
+     embeds short clips with the diarization model's own embedding. `data/clips/spans.json`:
+     124 gold questions, 630 control clips (0.5-5 s), 207 exchange question spans. **Yash:**
+     `uv run raven speakers embed-clips --spans data/clips/spans.json --out data/clips/vectors.json`.
+     **Done (Exp 8):** clean clips are reliable (1 s 93%, 1.5 s 98%); real short questions are not
+     (1-2 s 58%, under 1 s 0/5; mostly the neighbouring voice). The pre-set rule changes no scored
+     asker, so it isn't adopted. Standing re-check: host 87/2/0 vs LLM 99/4/1, host stays.
+     Next: crosstalk rule, then 2g roles; non-Nikhil shows (Yash) for the next re-check.
      Then, in order: voice check of short questions -> standing host-vs-LLM re-check ->
      crosstalk rule -> 2g roles -> Phase 3 agent. **Proposed:** an org link (quoted line + description) for unpunctuated
      captions.

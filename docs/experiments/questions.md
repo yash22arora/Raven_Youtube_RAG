@@ -273,3 +273,76 @@ Yash re-ran both labelers (`bench/results/20261226-160746_exchanges.md`,
   anyway.
 - **What a wrong asker costs:** answers are always credited to the diarized speaker of the answer
   turn, so a wrong asker mislabels who asked a question, never whose claim an answer is.
+
+## Exp 8: how much does a short clip say about its speaker? (28 Dec 2026)
+
+**Why:** the wrong askers left after Exp 7 are 0.5-1 s questions given to the wrong voice
+(5WOTYJKKits 10:16, 16:12, 20:49). The plan was to check such a clip against the voices.
+Speaker-embedding models are known to be weak on clips this short, so we measure before any
+rule uses it.
+
+**How:** `speakers embed-clips` (Mac) embeds each clip with the diarization pipeline's own
+speaker-embedding model (`pipeline._embedding`), so clip vectors live in the same space as the
+per-label voice embeddings stored per video. The clip is compared with every label of its video:
+closest label, cosine, margin over the runner-up. Analysis is offline on the exports.
+
+`data/clips/spans.json` (961 clips, 3 annotated episodes):
+- **gold** (124): every human-annotated question turn; truth = the annotated speaker;
+- **control** (630): clips of 0.5 / 1 / 1.5 / 2 / 3 / 5 s from the middle of long (>= 8 s)
+  human turns, up to 10 turns per speaker per episode: accuracy against clip length;
+- **exchange** (207): every question span of the host and LLM labelers' exchanges (rebuilt
+  offline from the exports), to test a rule end to end with the `bench exchanges` scorer.
+
+**Decision rule to test, fixed in advance:** for an exchange whose question is at most 3 s, if
+the clip's closest label is not the asker's with a margin >= 0.10, the asker becomes the clip's
+label when its cosine >= 0.5, else `unknown`. Adopt only if wrong askers fall without losing
+right ones (unknown beats wrong, principle 4); then re-run the standing host-vs-LLM re-check.
+
+### Result (Yash's run: 940 clips embedded, 21 too short; analysed offline by Claude)
+
+**Clean speech: short clips identify the speaker well.** Control clips from the middle of long
+single-speaker turns, closest label's name vs the true speaker:
+
+| clip | accuracy | median cosine | margin >= 0.10: kept / accuracy |
+|---|---|---|---|
+| 0.5 s | 0.84 | 0.41 | 74% / 0.99 |
+| 1.0 s | 0.93 | 0.60 | 92% / 1.00 |
+| 1.5 s | 0.98 | 0.67 | 96% / 1.00 |
+| 2.0 s | 0.99 | 0.72 | 99% / 0.99 |
+| 3.0 s | 1.00 | 0.78 | 100% / 1.00 |
+| 5.0 s | 1.00 | 0.85 | 100% / 1.00 |
+
+The 5 s clips at 100% confirm the clip vectors and the stored per-label embeddings share one
+space.
+
+**Real questions: not when they're short.** The annotated question turns themselves:
+
+| question length | n | accuracy |
+|---|---|---|
+| under 1 s | 5 | 0.00 |
+| 1-2 s | 26 | 0.58 |
+| 2-3 s | 15 | 0.93 |
+| 3 s or more | 77 | 0.99 |
+
+Of the 16 wrong short ones, 11 are heard as the neighbouring or overlapping speaker: quick
+questions are spoken over the other person's tail or interrupt it, so the clip is mostly the
+other voice. Most have a low cosine (median about 0.3) and margin, but not all: Ranbir is heard
+for Nikhil at cosine 0.54 / margin 0.25 (5WOTYJKKits 29:16).
+
+**End to end, the rule fixed in advance does nothing.** Offline, the exchanges reproduce Exp 7
+exactly (host 87 / 2 / 0, LLM 99 / 4 / 1 right / wrong / unknown). With the rule (question <= 3
+s, margin >= 0.10, cosine >= 0.5): identical. Variants (any question length, margin 0.20,
+cosine 0.6): identical; the rule touches 3-6 exchanges, none of them scored. The remaining wrong
+askers are 1 s questions inside or right after another speaker (clip evidence near zero: 0.8 s
+at 16:12, cosine 0.17, margin 0.01) or spans that really are mostly the other voice.
+
+**Decision: no voice-check rule for askers.** It costs a Mac step per episode and changes
+nothing measured. The clip tool stays: clean clips of 1.5 s+ are reliable, which is what the UI
+speaker check (play a clip, confirm a voice) and per-clip voice votes in naming need.
+
+**Standing re-check (host vs LLM labeler), triggered by this step:** unchanged, host 87 / 2 / 0
+(correct recall 0.70) vs LLM 99 / 4 / 1 (0.80). The LLM still has more wrong askers (4 vs 2), so
+**host stays the default** (unknown beats wrong). Chunker side, from chunking Exp 4: turns_v1 on
+LLM-labelled exchanges scored 0.778 hit@5 vs 0.815 on host-labelled ones (27 questions, within
+noise), so the chunker gives no reason to switch either. Next trigger: non-Nikhil shows.
+

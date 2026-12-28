@@ -74,8 +74,10 @@ rules' on the same gold, and the extra recall is worth its cost at the channel c
 (LLM answers are cached, so a re-run costs only for changed prompts). **Re-run both and compare
 (`speakers exchanges --labeler host|llm` + `bench exchanges`, log in
 `docs/experiments/questions.md`) whenever any of these changes:**
-- the voice check of short questions lands (2f+ automatic naming): the expected trigger
-- new annotated shows (non-Nikhil formats) are added to `bench/diarization/`
+- ~~the voice check of short questions lands~~ done 28 Dec (questions Exp 8): no rule adopted,
+  re-check unchanged (host 87 / 2, LLM 99 / 4), host stays
+- a new chunker or retrieval change in the benchmark (stored exchanges shape turns_v2 chunks)
+- new annotated shows (non-Nikhil formats) are added to `bench/diarization/`: the next expected trigger
 - the question prompt, `question_model`, candidate rules (Q1-Q6) or run rules (R2b, R7) change
 - diarization or naming changes (model, merge gap, profiles)
 Say the result in the reply even when nothing flips.

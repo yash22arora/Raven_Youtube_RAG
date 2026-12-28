@@ -700,6 +700,60 @@ def speakers_auto_name(
             )
 
 
+@speakers_app.command("embed-clips")
+def speakers_embed_clips(
+    spans: Annotated[Path, typer.Option(help="JSON list of {key, video_id, start, end}")],
+    out: Annotated[Path, typer.Option(help="Where to write {key: vector or null}")],
+) -> None:
+    """Embed short audio clips with the diarization model's own speaker embedding (Mac only).
+
+    For measuring voice evidence on short clips offline; needs no database. Each video's audio
+    must be in the audio dir (`speakers fetch-audio`).
+    """
+    import json
+
+    settings = get_settings()
+    try:
+        import pyannote.audio  # noqa: F401
+        import scipy  # noqa: F401
+        import soundfile  # noqa: F401
+    except ImportError as exc:
+        typer.echo("needs the diarize extra: uv sync --extra diarize", err=True)
+        raise typer.Exit(1) from exc
+    from raven.speakers.diarize import DEFAULT_MODEL
+    from raven.speakers.voicecheck import (
+        PyannoteClipEmbedder,
+        embed_spans,
+        load_mono_16k,
+        load_spans,
+    )
+    from raven.youtube.audio import find_audio
+
+    try:
+        todo = load_spans(json.loads(spans.read_text()))
+    except (OSError, ValueError) as exc:
+        typer.echo(f"bad spans file: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    audio_dir = Path(settings.audio_dir)
+    by_video: dict[str, list] = {}
+    for s in todo:
+        by_video.setdefault(s.video_id, []).append(s)
+    missing = [v for v in by_video if find_audio(audio_dir, v) is None]
+    if missing:
+        typer.echo(f"no audio for: {', '.join(missing)} (run `speakers fetch-audio`)", err=True)
+        raise typer.Exit(1)
+    embedder = PyannoteClipEmbedder(DEFAULT_MODEL, token=settings.hf_token or None)
+    vectors: dict[str, list[float] | None] = {}
+    for vid, group in by_video.items():
+        wave = load_mono_16k(find_audio(audio_dir, vid))
+        vectors.update(embed_spans(wave, group, embedder))
+        typer.echo(f"  {vid}: {len(group)} clips")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(vectors))
+    empty = sum(v is None for v in vectors.values())
+    typer.echo(f"embedded {len(vectors) - empty} clips, {empty} too short or invalid -> {out}")
+
+
 @speakers_app.command("set-name")
 def speakers_set_name(
     video: Annotated[str, typer.Option(help="YouTube video id")],
