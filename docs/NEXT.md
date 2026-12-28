@@ -112,6 +112,14 @@ defaults to `auto` (turns_v1 where diarized, else pause_v1); diarizing creates t
      and `get_exchange` in Phase 3 for one-line facts and reversed-role questions.
      **Decided 28 Dec: turns_v2 is the diarized default.** Next: podcast question set v2
      (drafted from the new episodes, Yash checks the gold ranges).
+     **Drafted 28 Dec:** `bench/podcast_questions_v2_draft.jsonl`, 22 questions over gml71dXrRO0 (7),
+     O7O204wD82s (7), -HkBwSazZsM (8); 6 number, 5 qa (one guest-asks-guest), 3 each
+     explanation / fact / attribution, 2 opinion. Gold starts at the answer. **Yash:** check the
+     ranges, then bench it alone (`--questions bench/podcast_questions_v2_draft.jsonl`) and merge.
+     **Done 28 Dec (chunking Exp 5):** 22 questions, ranges fixed by Yash, merged (49 total). All
+     three tie on hit@5 (0.818); turns_v2 beats turns_v1 on MRR (+0.048, CI clear of 0). qa misses
+     are a context gap (topic only in the setup or the chapter title). **Proposed Exp 6:**
+     embed the chapter title with each chunk.
      Then, in order: voice check of short questions -> standing host-vs-LLM re-check ->
      crosstalk rule -> 2g roles -> Phase 3 agent. **Proposed:** an org link (quoted line + description) for unpunctuated
      captions.

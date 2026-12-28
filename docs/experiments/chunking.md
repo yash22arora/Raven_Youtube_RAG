@@ -309,3 +309,59 @@ score a hit.
 **Decided (Yash, 28 Dec): turns_v2 is the diarized default** (`chunking.preferred.DIARIZED_CHUNKER`);
 diarizing, naming and `speakers exchanges` rebuild turns_v2. turns_v1 stays buildable.
 
+## Exp 5: 22 new questions on the 3 new episodes (28 Dec 2026)
+
+**Set:** `podcast_questions` v2 block, 22 questions on gml71dXrRO0 (batteries, 7), O7O204wD82s
+(Vinod Khosla, 7), -HkBwSazZsM (5-person panel, auto captions, 8). Drafted by Claude from the
+exports, ranges checked and corrected by Yash (3 fixed). Gold starts where the answer starts.
+All chunkers rebuilt just before the run (turns_v1 and turns_v2 `--rechunk`).
+
+**Result (Yash's run: `20261228-090830`, k = 5, budget 800):**
+
+| chunker | hit@5 | MRR | recall@5 | MAP@5 | coverage@5 | tokens@5 | coverage@800 | purity |
+|---|---|---|---|---|---|---|---|---|
+| pause_v1 | 0.818 | 0.659 | 0.773 | 0.596 | 0.798 | 1183 | 0.639 | 0.698 |
+| turns_v1 | 0.818 | 0.607 | 0.705 | 0.494 | 0.738 | 635 | 0.760 | 0.809 |
+| turns_v2 | 0.818 | 0.655 | 0.705 | 0.538 | 0.729 | 754 | 0.751 | 0.799 |
+
+Paired bootstrap (22 questions, 20,000 resamples, 95% CI; computed by Claude from the JSON):
+
+| metric | turns_v2 - pause_v1 | turns_v2 - turns_v1 | turns_v1 - pause_v1 |
+|---|---|---|---|
+| MRR | -0.004 [-0.155, +0.158] | **+0.048 [+0.011, +0.101]** | -0.052 [-0.207, +0.112] |
+| recall@5 | -0.068 [-0.227, +0.091] | 0.000 | -0.068 [-0.227, +0.091] |
+| coverage@800 | +0.112 [-0.051, +0.291] | -0.009 [-0.028, +0.001] | +0.121 [-0.041, +0.300] |
+
+Questions that differ or miss (first relevant rank; - = not in the top 50):
+
+| question | type | pause_v1 | turns_v1 | turns_v2 |
+|---|---|---|---|---|
+| pod_mayya_altman_prepper | attribution | - | 1 | 1 |
+| pod_khosla_sovereign_ai | attribution | 4 | 1 | 1 |
+| pod_khosla_billion_ten | fact | 2 | 2 | 1 |
+| pod_mayya_india_disrupted | qa | 45 | 36 | 14 |
+| pod_khosla_it_services | qa | 18 | - | - |
+| pod_khosla_ai_tutor | explanation | 6 | 7 | 6 |
+| pod_mayya_transformer | explanation | 4 | 7 | 6 |
+| pod_bedi_dailyhunt | attribution | 2 | 5 | 3 |
+| pod_kamath_hydroponic | number | 1 | 3 | 2 |
+| pod_rath_lfp_fires / nickel_cycles | number | 1 / 1 | 3 / 3 | 3 / 2 |
+| pod_khosla_sceptic | qa | 4 | 3 | 3 |
+| pod_tang_sodium_cars | qa | 1 | 2 | 2 |
+
+**Reading:**
+- **First significant result: turns_v2 beats turns_v1 on MRR** (+0.048, CI clear of zero), same
+  recall. It supports the Exp 4 decision on retrieval too, not only on attribution.
+- turns_v2 vs pause_v1: still a tie on hit@5 and MRR. The turn chunkers reach the same hits
+  with about 36% fewer tokens (754 vs 1183) and better coverage@800 (+0.11, CI just crosses 0),
+  and purity 0.80 vs 0.70.
+- **Both qa misses are a context gap, not a boundary problem.** The answer chunks are right
+  (rebuilt offline): "What do you suspect? Will they? Will the incumbents transform? Today, I
+  see them adjusting incrementally ..." and "from the Indian context what you think will get
+  disrupted first ... software engineers ...". Neither says "IT services" or "AI": the topic
+  sits in the host's setup a run earlier, or only in the chapter title ("Will India's IT Sector
+  Survive the AI Shift?"). pause_v1 finds the first one at 18 only because its overlap drags
+  some setup in.
+- Next lever: put the chunk's chapter title (`transcript_chunks.topics`, already stored) into
+  the embedded text (contextual retrieval), for every chunker alike. Proposed as Exp 6.
+
