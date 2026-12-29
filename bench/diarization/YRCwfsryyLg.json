@@ -1,0 +1,1087 @@
+{
+  "schema_version": 1,
+  "video_id": "YRCwfsryyLg",
+  "title": "How Credit Scores Shape Your Financial Future | Bhavesh Jain | FO606 Raj Shamani",
+  "url": "https://www.youtube.com/watch?v=YRCwfsryyLg",
+  "duration": 3548.581,
+  "updated_at": "2026-12-29T17:27:56+00:00",
+  "turns": [
+    {
+      "end": 27.616,
+      "id": "709f9e41-00cc-43c6-affb-b03b38dbc392",
+      "label": "Bhavesh Jain",
+      "start": 0
+    },
+    {
+      "end": 31.608,
+      "id": "8d5f4d6f-2c1a-455c-ae44-8f847ea4ee06",
+      "label": "Raj Shamani",
+      "start": 27.616,
+      "question": true,
+      "question_kind": "leading",
+      "question_note": "teaser"
+    },
+    {
+      "end": 51.8,
+      "id": "2abcdc59-3028-420c-8711-732205bcb5fd",
+      "label": "Bhavesh Jain",
+      "start": 31.608
+    },
+    {
+      "id": "6aee6ae9-58c3-48d7-ac09-a2cc46b384f1",
+      "start": 52.33,
+      "end": 57.56,
+      "label": "Raj Shamani",
+      "question": true,
+      "question_kind": "qa",
+      "question_note": "teaser",
+      "note": "added 29 Dec 2026, pending Yash: \"Do you think checking CIBIL scores actually reduces your CIBIL score? That's a myth out there.\" (captions + pyannote)"
+    },
+    {
+      "end": 121.97,
+      "id": "dc2b80d9-9f5f-423e-887e-c1e7104db4c0",
+      "label": "Bhavesh Jain",
+      "start": 57.56,
+      "note": "boundary fixed in review 29 Dec 2026 (Yash)"
+    },
+    {
+      "end": 135.976,
+      "id": "44b5d561-5d4a-4836-9bb4-dcd7ff736f61",
+      "label": "Raj Shamani",
+      "start": 121.97,
+      "note": "boundary fixed in review 29 Dec 2026 (Yash)",
+      "question": true,
+      "question_kind": "qa",
+      "question_note": "teaser"
+    },
+    {
+      "end": 136.624,
+      "id": "cd74cf3e-ea6d-4826-a77d-fccec0ad8f6b",
+      "label": "Bhavesh Jain",
+      "start": 135.976
+    },
+    {
+      "end": 193.776,
+      "id": "b957d509-50a4-4dd5-ab9c-9624dacae07a",
+      "label": "Raj Shamani",
+      "start": 136.624
+    },
+    {
+      "end": 232.7,
+      "id": "a001efa3-be2a-4b53-8120-735edc8d08ec",
+      "label": "Raj Shamani",
+      "start": 197.567,
+      "question": true,
+      "question_kind": "qa"
+    },
+    {
+      "end": 336.171,
+      "id": "d09f1911-643e-4356-9002-0d1c1d88da9b",
+      "label": "Bhavesh Jain",
+      "start": 233.712
+    },
+    {
+      "end": 338.534,
+      "id": "7837eed3-9310-4cef-ab4e-3faf2276dd20",
+      "label": "Raj Shamani",
+      "start": 336.428,
+      "question": true,
+      "question_kind": "follow_up"
+    },
+    {
+      "end": 343.391,
+      "id": "909c7e68-f3f1-4817-bfef-2d8f40e488c0",
+      "label": "Bhavesh Jain",
+      "start": 338.534
+    },
+    {
+      "end": 348.444,
+      "id": "c0376823-395e-4f60-af30-0d37459ad1ef",
+      "label": "Raj Shamani",
+      "start": 343.391,
+      "question": true,
+      "question_kind": "challenge",
+      "question_confidence": "low"
+    },
+    {
+      "end": 354.178,
+      "id": "b38e62bc-eb0a-4d84-88fe-96c3759c96c5",
+      "label": "Bhavesh Jain",
+      "start": 348.444
+    },
+    {
+      "end": 358.419,
+      "id": "fc20fd39-a43c-405e-bf74-d5eb319ef0c9",
+      "label": "Raj Shamani",
+      "start": 354.178,
+      "question": true,
+      "question_kind": "follow_up"
+    },
+    {
+      "end": 395.371,
+      "id": "4f77a58a-771f-4fb0-a53b-926d8c218820",
+      "label": "Bhavesh Jain",
+      "start": 358.419
+    },
+    {
+      "end": 411.425,
+      "id": "d06efc85-6f05-4bf6-a043-3503a3cb92d3",
+      "label": "Raj Shamani",
+      "start": 395.371
+    },
+    {
+      "end": 415.161,
+      "id": "7f1c63eb-1d57-47b2-9b6e-26a04299e511",
+      "label": "Raj Shamani",
+      "start": 411.425,
+      "question": true,
+      "question_kind": "leading"
+    },
+    {
+      "end": 426.7,
+      "id": "073265f9-51af-4909-93b1-f62ea2c219ae",
+      "label": "Bhavesh Jain",
+      "start": 415.161,
+      "question": true,
+      "question_kind": "follow_up",
+      "question_confidence": "low"
+    },
+    {
+      "id": "c2e14fc1-9a94-45dc-97ef-61b98165a0ce",
+      "start": 426.7,
+      "end": 427.4,
+      "label": "Raj Shamani",
+      "note": "added in review 29 Dec 2026 (caption >> + by ear, Yash): \"Stocks.\""
+    },
+    {
+      "end": 452.14,
+      "id": "7a3e9f14-22f1-4a9f-9b12-28080ee8fdb6",
+      "label": "Bhavesh Jain",
+      "start": 427.4
+    },
+    {
+      "end": 455.23,
+      "id": "3c2ecf51-1613-41e1-902a-87225b113f68",
+      "label": "Raj Shamani",
+      "start": 452.14,
+      "question": true,
+      "question_kind": "qa",
+      "question_confidence": "low"
+    },
+    {
+      "end": 579.8,
+      "id": "2ca5556b-558d-4a3e-955b-ae34fd003d80",
+      "label": "Bhavesh Jain",
+      "start": 455.23
+    },
+    {
+      "end": 583.278,
+      "id": "89a93794-b0ea-45cf-96f0-ba05af6101ff",
+      "label": "Raj Shamani",
+      "start": 580.094,
+      "question": true,
+      "question_kind": "qa"
+    },
+    {
+      "end": 609.56,
+      "id": "9b649814-4300-46f0-84eb-1947d45e99d4",
+      "label": "Bhavesh Jain",
+      "start": 583.278
+    },
+    {
+      "end": 614.011,
+      "id": "3e9eaaf4-65d2-431b-a426-c0cfa833f4a2",
+      "label": "Raj Shamani",
+      "start": 609.56,
+      "question": true,
+      "question_kind": "leading",
+      "question_confidence": "low"
+    },
+    {
+      "end": 634.296,
+      "id": "fd6e87ca-dba4-4223-919e-6bf08037ed7b",
+      "label": "Bhavesh Jain",
+      "start": 614.011
+    },
+    {
+      "end": 637.964,
+      "id": "356327ae-cf0b-430d-b83f-d68650cef3fb",
+      "label": "Raj Shamani",
+      "start": 634.296,
+      "question": true,
+      "question_kind": "challenge"
+    },
+    {
+      "end": 682.876,
+      "id": "34ad1515-a9f2-436b-95f9-8fffd9aaf7d2",
+      "label": "Bhavesh Jain",
+      "start": 637.964
+    },
+    {
+      "end": 764.923,
+      "id": "5c14258e-6b8d-4c2b-97a6-c743481ab62e",
+      "label": "Raj Shamani",
+      "start": 682.876,
+      "question": true,
+      "question_kind": "challenge"
+    },
+    {
+      "end": 771.6,
+      "id": "143671b1-3874-4ab7-b9ae-44cbdf5e9f08",
+      "label": "Bhavesh Jain",
+      "start": 764.923,
+      "question": true,
+      "question_kind": "follow_up",
+      "question_confidence": "low"
+    },
+    {
+      "id": "fbaf645d-1bcb-4fb2-b550-949adce7eef1",
+      "start": 771.6,
+      "end": 772.35,
+      "label": "Raj Shamani",
+      "note": "added in review 29 Dec 2026 (caption >> + by ear, Yash): \"Phone.\""
+    },
+    {
+      "end": 783.5,
+      "id": "9b84f8d3-4f0c-43d5-8b46-c902c166e28f",
+      "label": "Bhavesh Jain",
+      "start": 772.35
+    },
+    {
+      "id": "8856d80f-67fa-4145-bdcf-e365d50f6a2b",
+      "start": 783.5,
+      "end": 784.13,
+      "label": "Raj Shamani",
+      "note": "added in review 29 Dec 2026 (caption >> + by ear, Yash): \"Very small.\""
+    },
+    {
+      "end": 830.886,
+      "id": "9939ed08-275b-45ac-b463-31c0c9f3a743",
+      "label": "Bhavesh Jain",
+      "start": 784.13
+    },
+    {
+      "end": 839.432,
+      "id": "d6ab3ef4-59f0-4778-8e5d-be3d586b70b2",
+      "label": "Raj Shamani",
+      "start": 830.886
+    },
+    {
+      "end": 849.7,
+      "id": "dd926d83-5b72-4cc2-a2b1-d7e9311f34bc",
+      "label": "Raj Shamani",
+      "start": 839.432,
+      "question": true,
+      "question_kind": "challenge"
+    },
+    {
+      "end": 853.768,
+      "id": "30dee360-37ea-46c5-9ae4-6607dce7c17f",
+      "label": "Bhavesh Jain",
+      "start": 849.692
+    },
+    {
+      "end": 856.028,
+      "id": "a94f1fe9-2195-48b4-bae1-e635f6af99ed",
+      "label": "Raj Shamani",
+      "start": 853.768,
+      "question": true,
+      "question_kind": "challenge",
+      "question_confidence": "low"
+    },
+    {
+      "end": 881.035,
+      "id": "0adf33de-2ec5-4098-9a0d-4e49deb4abc5",
+      "label": "Bhavesh Jain",
+      "start": 856.028
+    },
+    {
+      "end": 895.065,
+      "id": "7600c0cf-d8d6-4f3e-accb-db0a528dfaa6",
+      "label": "Raj Shamani",
+      "start": 881.035,
+      "question": true,
+      "question_kind": "qa"
+    },
+    {
+      "end": 913.553,
+      "id": "75d3b847-1bbc-4d90-9413-9cac9d5298a9",
+      "label": "Bhavesh Jain",
+      "start": 895.065
+    },
+    {
+      "end": 916.666,
+      "id": "d3672004-bd2f-4192-a221-82ec0b39aef1",
+      "label": "Raj Shamani",
+      "start": 913.553,
+      "question": true,
+      "question_kind": "leading"
+    },
+    {
+      "end": 935.742,
+      "id": "8cc61f3c-fde1-4807-8027-573db861651f",
+      "label": "Bhavesh Jain",
+      "start": 916.666
+    },
+    {
+      "end": 940.181,
+      "id": "fbb1c836-deb0-45c3-acf3-032dd80d70ea",
+      "label": "Raj Shamani",
+      "start": 935.742,
+      "question": true,
+      "question_kind": "leading"
+    },
+    {
+      "end": 947.382,
+      "id": "2b432eb7-bca6-484d-975e-9f5127cf44ce",
+      "label": "Bhavesh Jain",
+      "start": 940.181
+    },
+    {
+      "end": 1087.742,
+      "id": "434dc61e-8024-411f-b311-86dea3298618",
+      "label": "Bhavesh Jain",
+      "start": 947.382
+    },
+    {
+      "end": 1094.71,
+      "id": "33a71883-cfe1-42dc-ba83-da7f3888ff99",
+      "label": "Raj Shamani",
+      "start": 1087.742,
+      "question": true,
+      "question_kind": "qa"
+    },
+    {
+      "end": 1215.937,
+      "id": "6cfbd52d-f555-472f-8594-09ce8f673b43",
+      "label": "Bhavesh Jain",
+      "start": 1094.71
+    },
+    {
+      "end": 1219.719,
+      "id": "cae4e4d1-8845-4fd4-a532-c413b77ea5d5",
+      "label": "Raj Shamani",
+      "start": 1215.937,
+      "question": true,
+      "question_kind": "follow_up",
+      "question_confidence": "low"
+    },
+    {
+      "end": 1283.051,
+      "id": "c0581971-5ddc-4a36-88e0-4a5c765b7a4b",
+      "label": "Bhavesh Jain",
+      "start": 1219.719
+    },
+    {
+      "end": 1289.835,
+      "id": "c925be04-c59c-40ad-a7f0-19973820a569",
+      "label": "Raj Shamani",
+      "start": 1283.051,
+      "question": true,
+      "question_kind": "qa"
+    },
+    {
+      "end": 1291.775,
+      "id": "7575605b-71bc-45c3-ba34-b09b3e7f29c0",
+      "label": "Bhavesh Jain",
+      "start": 1289.835
+    },
+    {
+      "end": 1294.364,
+      "id": "780c46fc-4571-4394-8b00-13996409a77f",
+      "label": "Raj Shamani",
+      "start": 1291.775,
+      "question": true,
+      "question_kind": "follow_up"
+    },
+    {
+      "end": 1305.0,
+      "id": "b6934de2-1ec8-445a-a5bc-78ad338d0912",
+      "label": "Bhavesh Jain",
+      "start": 1294.364
+    },
+    {
+      "id": "e663c9ed-50e2-45a4-a09a-b6270c1c5e2e",
+      "start": 1305.0,
+      "end": 1306.6,
+      "label": "Raj Shamani",
+      "note": "added in review 29 Dec 2026 (caption >> + by ear, Yash): \"Yeah, I'm a small business owner right now.\""
+    },
+    {
+      "end": 1326.87,
+      "id": "058b4bf0-7545-44d0-a650-825c9f278545",
+      "label": "Bhavesh Jain",
+      "start": 1306.6
+    },
+    {
+      "id": "b7ef4203-e31e-417a-878e-e4340322def7",
+      "start": 1326.87,
+      "end": 1328.03,
+      "label": "Raj Shamani",
+      "note": "added in review 29 Dec 2026 (caption >> + by ear, Yash): \"Projected report and all that.\""
+    },
+    {
+      "end": 1359.513,
+      "id": "cb7c71ea-783f-4dc2-8ac0-6b2378913c04",
+      "label": "Bhavesh Jain",
+      "start": 1328.03
+    },
+    {
+      "end": 1474.2,
+      "id": "81f3d94d-77f1-4f4c-b604-5ea665d3af71",
+      "label": "Raj Shamani",
+      "start": 1359.735,
+      "question": true,
+      "question_kind": "challenge"
+    },
+    {
+      "end": 1572.757,
+      "id": "e54b95a5-c00c-4542-b2cb-6d9d3193660d",
+      "label": "Bhavesh Jain",
+      "start": 1474.153
+    },
+    {
+      "end": 1574.111,
+      "id": "5607e8b7-6473-47cc-9d21-b365c160d771",
+      "label": "Raj Shamani",
+      "start": 1572.757,
+      "question": true,
+      "question_kind": "follow_up"
+    },
+    {
+      "end": 1643.1,
+      "id": "49c4c415-b3cc-4527-bb26-537b70fd8da4",
+      "label": "Bhavesh Jain",
+      "start": 1574.111
+    },
+    {
+      "id": "58d84100-02e3-4e0a-a1ea-2a95703b8b60",
+      "start": 1643.1,
+      "end": 1643.87,
+      "label": "Raj Shamani",
+      "note": "added in review 29 Dec 2026 (caption >> + by ear, Yash): \"Like wired.\""
+    },
+    {
+      "end": 1698.178,
+      "id": "9d54fbba-e1c4-454c-a99f-6787e009b72e",
+      "label": "Bhavesh Jain",
+      "start": 1643.87
+    },
+    {
+      "end": 1721.693,
+      "id": "08d75042-efd5-4286-b412-1973fb08d52b",
+      "label": "Raj Shamani",
+      "start": 1698.178,
+      "question": true,
+      "question_kind": "challenge"
+    },
+    {
+      "end": 1729.065,
+      "id": "76e24a6b-6a35-4788-aabf-4c9553b6f4de",
+      "label": "Bhavesh Jain",
+      "start": 1721.693
+    },
+    {
+      "end": 1732.96,
+      "id": "ce4d2590-624a-4e1b-9b39-0080f2c68132",
+      "label": "Raj Shamani",
+      "start": 1729.065
+    },
+    {
+      "end": 1926.254,
+      "id": "bbed8af5-3994-4001-b5f6-73641f71a40d",
+      "label": "Bhavesh Jain",
+      "start": 1732.96
+    },
+    {
+      "end": 1929.381,
+      "id": "2993a0fe-0488-46cc-aa56-356a9ecc1b0d",
+      "label": "Raj Shamani",
+      "start": 1926.254,
+      "question": true,
+      "question_kind": "follow_up",
+      "question_confidence": "low"
+    },
+    {
+      "end": 1952.01,
+      "id": "6cc371c2-98d5-40d7-834d-dc3ebffd46d1",
+      "label": "Bhavesh Jain",
+      "start": 1929.381
+    },
+    {
+      "end": 1954.413,
+      "id": "194cdff0-77ae-4f80-ac78-f6af6ffa8579",
+      "label": "Raj Shamani",
+      "start": 1952.01,
+      "question": true,
+      "question_kind": "leading"
+    },
+    {
+      "end": 2011.889,
+      "id": "6470e9fe-ed15-409c-af26-66deabf9a104",
+      "label": "Bhavesh Jain",
+      "start": 1954.413
+    },
+    {
+      "end": 2071.97,
+      "id": "4fb379eb-0efe-47a0-8c2e-7714c9c39170",
+      "label": "Raj Shamani",
+      "start": 2011.889
+    },
+    {
+      "id": "2f91eed4-5ea5-4b6b-8bfb-0c7d2ea487d5",
+      "start": 2071.97,
+      "end": 2073.33,
+      "label": "Bhavesh Jain",
+      "note": "added in review 29 Dec 2026 (caption >> + by ear, Yash): \"In the business entity name.\""
+    },
+    {
+      "end": 2095.62,
+      "id": "bf47be34-8c8c-43b7-b0b5-6f2b7b9d814e",
+      "label": "Raj Shamani",
+      "start": 2073.33,
+      "question": true,
+      "question_kind": "qa",
+      "question_confidence": "low"
+    },
+    {
+      "end": 2146.708,
+      "id": "7f9e9d54-d722-4a24-be56-5edbc5911bc1",
+      "label": "Bhavesh Jain",
+      "start": 2095.62
+    },
+    {
+      "end": 2152.029,
+      "id": "cad2543f-ce9a-4955-8281-d0d7e8b09fed",
+      "label": "Raj Shamani",
+      "start": 2146.708,
+      "question": true,
+      "question_kind": "follow_up"
+    },
+    {
+      "end": 2182.788,
+      "id": "19d29e43-49e8-4415-b447-da05158799c1",
+      "label": "Bhavesh Jain",
+      "start": 2152.029
+    },
+    {
+      "end": 2188.8,
+      "id": "4455aec6-eea8-4ab2-8ddf-d00e70a39a01",
+      "label": "Raj Shamani",
+      "start": 2182.788,
+      "question": true,
+      "question_kind": "challenge"
+    },
+    {
+      "id": "3573ab18-c83e-4f88-9bcf-c59028fcbc92",
+      "start": 2188.8,
+      "end": 2190.7,
+      "label": "Bhavesh Jain",
+      "note": "added in review 29 Dec 2026 (caption >> + by ear, Yash): \"Yeah, but it is not, but it is not\""
+    },
+    {
+      "end": 2192.063,
+      "id": "0d2ba731-6b87-4c0f-87fc-531eeb10cceb",
+      "label": "Raj Shamani",
+      "start": 2190.7
+    },
+    {
+      "end": 2196.309,
+      "id": "03eb88f1-756c-4e2f-80cb-9104e5a7926e",
+      "label": "Bhavesh Jain",
+      "start": 2192.063
+    },
+    {
+      "end": 2199.3,
+      "id": "1ce20921-ab8d-4b84-a571-75349e39201e",
+      "label": "Raj Shamani",
+      "start": 2196.309,
+      "note": "boundary fixed in review 29 Dec 2026 (Yash)",
+      "question": true,
+      "question_kind": "challenge"
+    },
+    {
+      "end": 2213.637,
+      "id": "a6d7618d-f8d5-4fde-a1e2-12aee4de6c27",
+      "label": "Bhavesh Jain",
+      "start": 2199.3,
+      "note": "boundary fixed in review 29 Dec 2026 (Yash)"
+    },
+    {
+      "end": 2215.56,
+      "id": "a7ded235-52e8-45c3-9c71-f221740d786e",
+      "label": "Raj Shamani",
+      "start": 2213.637,
+      "question": true,
+      "question_kind": "qa"
+    },
+    {
+      "end": 2243.819,
+      "id": "78340515-bbe7-4ed6-9efa-810aa209a6e8",
+      "label": "Bhavesh Jain",
+      "start": 2215.56
+    },
+    {
+      "end": 2253.772,
+      "id": "42f4df00-4535-4176-b763-834e90fd824b",
+      "label": "Raj Shamani",
+      "start": 2243.819,
+      "question": true,
+      "question_kind": "follow_up"
+    },
+    {
+      "end": 2344.294,
+      "id": "c4cae83b-96c4-456f-a62f-6ced24989506",
+      "label": "Bhavesh Jain",
+      "start": 2253.772
+    },
+    {
+      "end": 2350.243,
+      "id": "e94dfdaf-ba5c-433c-bb4d-b6ba67df2215",
+      "label": "Raj Shamani",
+      "start": 2344.294,
+      "question": true,
+      "question_kind": "follow_up"
+    },
+    {
+      "end": 2352.107,
+      "id": "80b65a68-aa9f-4555-89d2-1ecf2bfd1809",
+      "label": "Bhavesh Jain",
+      "start": 2350.243
+    },
+    {
+      "end": 2353.56,
+      "id": "4ba6c5c8-de71-4108-916d-9d2f04b62ecf",
+      "label": "Raj Shamani",
+      "start": 2352.107,
+      "question": true,
+      "question_kind": "follow_up"
+    },
+    {
+      "end": 2365.843,
+      "id": "ecb53364-3740-4b51-b303-5bef2025a00a",
+      "label": "Bhavesh Jain",
+      "start": 2353.56
+    },
+    {
+      "end": 2371.847,
+      "id": "10c73f26-d9a1-411f-86be-1cec0ef258e9",
+      "label": "Raj Shamani",
+      "start": 2365.843,
+      "question": true,
+      "question_kind": "follow_up",
+      "question_confidence": "low"
+    },
+    {
+      "end": 2413.6,
+      "id": "9d781c25-ee72-4838-900a-ac517e277a4e",
+      "label": "Bhavesh Jain",
+      "start": 2371.847,
+      "note": "boundary fixed in review 29 Dec 2026 (Yash)"
+    },
+    {
+      "end": 2430.622,
+      "id": "e4914ce9-cc16-4aa7-94ed-6e3cf94a1a27",
+      "label": "Raj Shamani",
+      "start": 2412.82,
+      "note": "boundary fixed in review 29 Dec 2026 (Yash)",
+      "question": true,
+      "question_kind": "challenge"
+    },
+    {
+      "end": 2432.613,
+      "id": "8286b87d-3199-4e91-96e7-6d0d10440e65",
+      "label": "Bhavesh Jain",
+      "start": 2430.622
+    },
+    {
+      "end": 2451.266,
+      "id": "82e3d4d0-caa6-45d2-9413-2934a6d1b1db",
+      "label": "Raj Shamani",
+      "start": 2432.613,
+      "question": true,
+      "question_kind": "challenge"
+    },
+    {
+      "end": 2482.639,
+      "id": "305f52a9-aacd-4fbd-9d85-2984dd52c1b3",
+      "label": "Bhavesh Jain",
+      "start": 2451.266
+    },
+    {
+      "end": 2534.834,
+      "id": "ac90493f-98d5-4bef-8ba7-612d3a9d1e2e",
+      "label": "Raj Shamani",
+      "start": 2482.639,
+      "question": true,
+      "question_kind": "leading"
+    },
+    {
+      "end": 2537.654,
+      "id": "48543294-91ce-44bd-b6d1-45e65ef66ec9",
+      "label": "Bhavesh Jain",
+      "start": 2534.834
+    },
+    {
+      "end": 2550.6,
+      "id": "0324960a-8874-4e93-a3f2-a824e91775b3",
+      "label": "Raj Shamani",
+      "start": 2537.654,
+      "question": true,
+      "question_kind": "qa"
+    },
+    {
+      "end": 2552.17,
+      "id": "16a2ee39-0ebe-4d40-a958-27591100069e",
+      "label": "Bhavesh Jain",
+      "start": 2550.339
+    },
+    {
+      "end": 2562,
+      "id": "779f2cb4-8074-4104-80c2-65c339ec9ed4",
+      "label": "Raj Shamani",
+      "start": 2552.17,
+      "question": true,
+      "question_kind": "follow_up"
+    },
+    {
+      "end": 2676.66,
+      "id": "7fa8457d-9572-41a0-88ee-bba9c8ee454e",
+      "label": "Bhavesh Jain",
+      "start": 2562.014
+    },
+    {
+      "id": "748b0983-ff74-43f9-8738-77f226a24c43",
+      "start": 2676.66,
+      "end": 2677.82,
+      "label": "Raj Shamani",
+      "note": "added in review 29 Dec 2026 (caption >> + by ear, Yash): \"That's insane, yeah.\""
+    },
+    {
+      "end": 2770.234,
+      "id": "5a004ede-1a1d-4a48-b803-a7ba2e885e97",
+      "label": "Bhavesh Jain",
+      "start": 2677.82
+    },
+    {
+      "end": 2783.682,
+      "id": "dde9e138-8a73-46ff-ad32-036269e51e12",
+      "label": "Raj Shamani",
+      "start": 2770.234,
+      "question": true,
+      "question_kind": "challenge",
+      "question_confidence": "low"
+    },
+    {
+      "end": 2840.14,
+      "id": "d875520a-8925-4cc5-b08b-1c819cbb2ac8",
+      "label": "Bhavesh Jain",
+      "start": 2783.682,
+      "note": "boundary fixed in review 29 Dec 2026 (Yash)"
+    },
+    {
+      "end": 2848.072,
+      "id": "93defb60-3ebb-470e-ba0e-86ce0c32f309",
+      "label": "Raj Shamani",
+      "start": 2839.69,
+      "note": "boundary fixed in review 29 Dec 2026 (Yash)",
+      "question": true,
+      "question_kind": "challenge"
+    },
+    {
+      "end": 2853.224,
+      "id": "706efc2e-ca80-4a4e-b5ee-255ad31ba574",
+      "label": "Bhavesh Jain",
+      "start": 2848.072
+    },
+    {
+      "end": 2855.583,
+      "id": "45a09979-d202-4170-a2cf-ef13837e0250",
+      "label": "Raj Shamani",
+      "start": 2853.224,
+      "question": true,
+      "question_kind": "challenge"
+    },
+    {
+      "end": 2861.311,
+      "id": "5249a8ea-0acb-4f8a-bfe0-4d8a33184f9c",
+      "label": "Bhavesh Jain",
+      "start": 2855.583
+    },
+    {
+      "end": 2874.962,
+      "id": "35f90140-b696-4840-93bc-b72036ec7d01",
+      "label": "Raj Shamani",
+      "start": 2861.311,
+      "question": true,
+      "question_kind": "leading"
+    },
+    {
+      "end": 2920.497,
+      "id": "7f65671f-332f-4e7f-aba9-7eedc249e6c1",
+      "label": "Bhavesh Jain",
+      "start": 2874.962
+    },
+    {
+      "end": 2923.784,
+      "id": "9bae03d6-f7c5-4936-a561-c969ace3ef5d",
+      "label": "Raj Shamani",
+      "start": 2920.497,
+      "question": true,
+      "question_kind": "follow_up"
+    },
+    {
+      "end": 2972.703,
+      "id": "1144c9be-725b-4d9d-890c-f4eb3177c581",
+      "label": "Bhavesh Jain",
+      "start": 2923.784
+    },
+    {
+      "end": 2990.714,
+      "id": "27ce5bd9-8f18-4edb-90ac-7232986fca3a",
+      "label": "Raj Shamani",
+      "start": 2972.703,
+      "question": true,
+      "question_kind": "follow_up"
+    },
+    {
+      "end": 2991.648,
+      "id": "c40a03f9-9cfa-4c65-b218-0e59e6153dd8",
+      "label": "Bhavesh Jain",
+      "start": 2990.714
+    },
+    {
+      "end": 3001.575,
+      "id": "ce73dfdf-df36-48b4-9b35-473e61f675f5",
+      "label": "Raj Shamani",
+      "start": 2991.648,
+      "question": true,
+      "question_kind": "challenge",
+      "question_confidence": "low"
+    },
+    {
+      "end": 3006.328,
+      "id": "baacff0c-26e2-4567-a25a-74958a8e48ae",
+      "label": "Bhavesh Jain",
+      "start": 3001.575
+    },
+    {
+      "end": 3009.052,
+      "id": "55a1e99e-e22f-4c02-a43d-4216703450cf",
+      "label": "Raj Shamani",
+      "start": 3006.328,
+      "question": true,
+      "question_kind": "leading"
+    },
+    {
+      "end": 3049.414,
+      "id": "5599dbd3-79b4-45cc-a49a-2ecd84f4d3c3",
+      "label": "Bhavesh Jain",
+      "start": 3009.052
+    },
+    {
+      "end": 3058.244,
+      "id": "04f0ccbc-7e78-43bc-bfd8-dc2af932b5b4",
+      "label": "Raj Shamani",
+      "start": 3049.414,
+      "question": true,
+      "question_kind": "leading"
+    },
+    {
+      "end": 3061.775,
+      "id": "0c8b9e66-e02f-4b0d-b55b-8fe964c5a4ad",
+      "label": "Bhavesh Jain",
+      "start": 3058.244
+    },
+    {
+      "end": 3067.194,
+      "id": "5ac362c8-c285-4496-b905-7818d09d5bdd",
+      "label": "Raj Shamani",
+      "start": 3061.775,
+      "question": true,
+      "question_kind": "qa"
+    },
+    {
+      "end": 3199.284,
+      "id": "f6a6d17a-7a7f-478d-9503-b0335a22dee6",
+      "label": "Bhavesh Jain",
+      "start": 3067.194
+    },
+    {
+      "end": 3204.9,
+      "id": "3138ff76-383b-4f23-8fbf-f11b46ef6e78",
+      "label": "Raj Shamani",
+      "start": 3199.284,
+      "question": true,
+      "question_kind": "qa"
+    },
+    {
+      "end": 3238.099,
+      "id": "d47ed32d-182b-4ebc-b7fc-0c480cad3af6",
+      "label": "Bhavesh Jain",
+      "start": 3204.888
+    },
+    {
+      "end": 3244.1,
+      "id": "da8f9c5d-9b5e-4b1e-ba40-ca8ed4de557f",
+      "label": "Raj Shamani",
+      "start": 3238.099,
+      "question": true,
+      "question_kind": "follow_up"
+    },
+    {
+      "end": 3314.693,
+      "id": "31319cc1-9b8c-4b26-9cff-a304fd61046d",
+      "label": "Bhavesh Jain",
+      "start": 3244.064
+    },
+    {
+      "end": 3321.05,
+      "id": "ea925347-6f40-470a-96d8-0d71aa6b7163",
+      "label": "Raj Shamani",
+      "start": 3314.693,
+      "question": true,
+      "question_kind": "follow_up"
+    },
+    {
+      "end": 3367.68,
+      "id": "db890796-b06e-4328-ba3e-4f2b555ee0b4",
+      "label": "Bhavesh Jain",
+      "start": 3321.05
+    },
+    {
+      "end": 3382.062,
+      "id": "1d31a9ca-4998-4d59-ac73-87ab3d6f8802",
+      "label": "Raj Shamani",
+      "start": 3367.68,
+      "question": true,
+      "question_kind": "challenge"
+    },
+    {
+      "end": 3387.759,
+      "id": "2c02929a-d3bf-47d5-84df-3298eaf61a4d",
+      "label": "Bhavesh Jain",
+      "start": 3382.062
+    },
+    {
+      "end": 3391.672,
+      "id": "9f2dd1dc-07a2-4a17-9956-722868185af6",
+      "label": "Raj Shamani",
+      "start": 3387.759,
+      "question": true,
+      "question_kind": "challenge"
+    },
+    {
+      "end": 3421.655,
+      "id": "b4ec3942-ad42-482a-bbe3-c730b316957c",
+      "label": "Bhavesh Jain",
+      "start": 3391.672
+    },
+    {
+      "end": 3431.6,
+      "id": "deae8b3a-4ec7-45c1-9474-a1a6e9fe9b09",
+      "label": "Raj Shamani",
+      "start": 3421.655,
+      "question": true,
+      "question_kind": "challenge",
+      "question_confidence": "low"
+    },
+    {
+      "end": 3452.41,
+      "id": "d0b56bdb-f21c-442d-b7da-c70c3dabdb38",
+      "label": "Bhavesh Jain",
+      "start": 3431.604
+    },
+    {
+      "end": 3463.527,
+      "id": "42b94295-536e-434b-b15b-0f5eff66b440",
+      "label": "Raj Shamani",
+      "start": 3452.41,
+      "question": true,
+      "question_kind": "qa"
+    },
+    {
+      "end": 3469.7,
+      "id": "2aa3bf4c-6d29-406b-a2be-3dc4d30058fa",
+      "label": "Bhavesh Jain",
+      "start": 3463.527
+    },
+    {
+      "id": "ca232277-a3a3-4f1a-87b8-f3c203425c86",
+      "start": 3469.7,
+      "end": 3471.5,
+      "label": "Raj Shamani",
+      "note": "added in review 29 Dec 2026 (caption >> + by ear, Yash): \"So not change, just continue.\"",
+      "question": true,
+      "question_kind": "leading"
+    },
+    {
+      "end": 3480.081,
+      "id": "74e5f044-7102-4548-bb1e-323640640a7f",
+      "label": "Bhavesh Jain",
+      "start": 3471.5
+    },
+    {
+      "end": 3492.612,
+      "id": "c90cb801-1c6f-4837-9620-4dfb7f14efb4",
+      "label": "Raj Shamani",
+      "start": 3480.081,
+      "question": true,
+      "question_kind": "leading"
+    },
+    {
+      "end": 3495.748,
+      "id": "4888fbb8-1dfe-4ab0-8345-ed09da37b777",
+      "label": "Bhavesh Jain",
+      "start": 3492.612
+    },
+    {
+      "end": 3520.4,
+      "id": "97a91251-7c29-44d2-b068-7394b38ba2b8",
+      "label": "Raj Shamani",
+      "start": 3495.748
+    },
+    {
+      "id": "0ab545b2-9bfd-49b6-96d5-bb319c0385ac",
+      "start": 3520.4,
+      "end": 3521.4,
+      "label": "Bhavesh Jain",
+      "note": "added 29 Dec 2026, pending Yash: \"Thank you for having me on your show.\" (captions; pyannote gave it to Raj)"
+    },
+    {
+      "id": "36676b72-5471-42ad-b2ca-297ca12dff61",
+      "start": 3521.43,
+      "end": 3539.546,
+      "label": "Raj Shamani"
+    }
+  ],
+  "spans": [
+    {
+      "kind": "teaser",
+      "start": 0.0,
+      "end": 136.0
+    },
+    {
+      "kind": "channel_promo",
+      "start": 136.0,
+      "end": 157.0
+    },
+    {
+      "kind": "intro",
+      "start": 158.0,
+      "end": 193.0
+    },
+    {
+      "kind": "outro",
+      "start": 3521.0,
+      "end": 3548.581
+    }
+  ],
+  "notes": [
+    "Annotated by Yash (29 Dec 2026); 10 interjections and 4 boundaries added/fixed after review.",
+    "Convention change vs the Nikhil references: short interjections that carry an answer, claim or question are their own turns; bare backchannels (hmm, okay, interesting) are not.",
+    "Auto captions mishear the host's name: 'Suraj' for 'So Raj' (~24:35), 'Rajesh' for 'Raj is' (~40:54).",
+    "~36:13: entity names muted (likely copyright), so captions read oddly there (Bhavesh speaking).",
+    "Question labels: Claude's draft (29 Dec 2026), low-confidence and teaser ones sent to Yash for review."
+  ]
+}

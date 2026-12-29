@@ -97,3 +97,59 @@ Picked: every question asked by someone other than Nikhil (17), every `leading` 
 30. **qa (low confidence)**: Nikesh Arora → Nikhil Kamath, [vPvnzWoK24Q @ 80:28](https://www.youtube.com/watch?v=vPvnzWoK24Q&t=4828s)
    - turn ends: “…I'll let you ask the question. It's too generic a comment. We can talk about anything you want.”
    - next starts: “Okay. Since you've given me that privilege, I give you $100. And I let you either go long or go short one sector for the next decade.…”
+
+# YRCwfsryyLg (Raj Shamani × Bhavesh Jain), question turns (29 Dec 2026; draft by Claude, for Yash)
+
+62 question turns drafted (60 Raj, 2 Bhavesh): 18 follow_up, 18 challenge, 14 qa, 12 leading. Below: the two turn fixes still pending, every low-confidence label, and the teaser questions. Same rules as above; reply with the number and the right label or speaker. No reply = kept. The rest are in the file, unreviewed.
+
+1. **leading** (teaser): Raj Shamani → Bhavesh Jain, [YRCwfsryyLg @ 0:31](https://www.youtube.com/watch?v=YRCwfsryyLg&t=24s)
+   - turn ends: “…I was reading some stat, more than 70% of India's assets are physical assets. Is that true?”
+   - next starts: “Is that true? Yeah, because we prefer more the touch and feel of asset that I can see the asset in front of me…”
+2. **turn fix: now Raj Shamani**, **qa** (teaser): Raj Shamani → Bhavesh Jain, [YRCwfsryyLg @ 0:57](https://www.youtube.com/watch?v=YRCwfsryyLg&t=49s)
+   - turn ends: “…Do you think checking CIBIL scores actually reduces your CIBIL score? That's a myth out there.”
+   - next starts: “It's the biggest myth. Checking your own CIBIL score means checking your own financial health. But you apply t…”
+3. **qa** (teaser): Raj Shamani → Bhavesh Jain, [YRCwfsryyLg @ 2:15](https://www.youtube.com/watch?v=YRCwfsryyLg&t=120s)
+   - turn ends: “… of data. Tell me very specific opportunities where we've still not tapped enough and people can build multi-million dollar, billion dollar industries or companies there.”
+   - next starts: “there. First is that…”
+4. **challenge** (low confidence): Raj Shamani → Bhavesh Jain, [YRCwfsryyLg @ 5:48](https://www.youtube.com/watch?v=YRCwfsryyLg&t=340s)
+   - turn ends: “…So you feel like 92% of gold is still unknown in the country?”
+   - next starts: “No, it's not used for capital unlocking reasons.…”
+5. **follow_up** (low confidence): Bhavesh Jain → Raj Shamani, [YRCwfsryyLg @ 7:06](https://www.youtube.com/watch?v=YRCwfsryyLg&t=412s)
+   - turn ends: “…in that. Yeah. It's it's I would say 70 or 60 or something because the whole if you look at the digital, what are them?”
+   - next starts: “Stocks. Stocks okay or FDs.…”
+6. **qa** (low confidence): Raj Shamani → Bhavesh Jain, [YRCwfsryyLg @ 7:35](https://www.youtube.com/watch?v=YRCwfsryyLg&t=449s)
+   - turn ends: “…. That's first opportunity. Okay. Number two.”
+   - next starts: “Yes. Number two. So India is a very unique and a diverse market where we are catering to credit mature borrowe…”
+7. **leading** (low confidence): Raj Shamani → Bhavesh Jain, [YRCwfsryyLg @ 10:14](https://www.youtube.com/watch?v=YRCwfsryyLg&t=606s)
+   - turn ends: “…So one out of three is loans which are happening in the country is Gen Z probably. Just to Gen Z,”
+   - next starts: “Just to Gen Z, one second is that Gen Z are very credit aware. Gen Z actually check their own CIBIL score befo…”
+8. **follow_up** (low confidence): Bhavesh Jain → Raj Shamani, [YRCwfsryyLg @ 12:51](https://www.youtube.com/watch?v=YRCwfsryyLg&t=761s)
+   - turn ends: “…So today what are the top three four retail credit products which Gen Z prefer? Phone.”
+   - next starts: “Phone.…”
+9. **challenge** (low confidence): Raj Shamani → Bhavesh Jain, [YRCwfsryyLg @ 14:16](https://www.youtube.com/watch?v=YRCwfsryyLg&t=850s)
+   - turn ends: “…Only time will tell whether it's good or bad.”
+   - next starts: “So if I look at it last 5 years, the awareness levels of youngsters, in fact, out of the credit monitoring pop…”
+10. **follow_up** (low confidence): Raj Shamani → Bhavesh Jain, [YRCwfsryyLg @ 20:19](https://www.youtube.com/watch?v=YRCwfsryyLg&t=1212s)
+   - turn ends: “…Either credit card, either home loan, either business loan, whatever. Any, any, any. 60 crore plus Indians”
+   - next starts: “Any, any, any. 60 crore plus Indians have got access to credit, which means that they have either taken an ind…”
+11. **follow_up** (low confidence): Raj Shamani → Bhavesh Jain, [YRCwfsryyLg @ 32:09](https://www.youtube.com/watch?v=YRCwfsryyLg&t=1923s)
+   - turn ends: “…Yeah. Are we dispersing without logic and sense?”
+   - next starts: “Okay. Exactly. Since you mentioned sense, a lot has been spoken about Indian civic sense. . But let me talk ab…”
+12. **qa** (low confidence): Raj Shamani → Bhavesh Jain, [YRCwfsryyLg @ 34:55](https://www.youtube.com/watch?v=YRCwfsryyLg&t=2080s)
+   - turn ends: “… do you go from access to loans and credits from an informal way of doing business to a formal way of doing things. I think there's a big opportunity. So these are three.”
+   - next starts: “Yes. So fourth in the space of AI and technology, the way we have deployed technology on different aspects of …”
+13. **follow_up** (low confidence): Raj Shamani → Bhavesh Jain, [YRCwfsryyLg @ 39:31](https://www.youtube.com/watch?v=YRCwfsryyLg&t=2362s)
+   - turn ends: “…You think the the narrative of Indian market being responsible in terms of credit is not out there?”
+   - next starts: “We have not put it out publicly. We have not been vocal. While the numbers are there, everybody knows about it…”
+14. **challenge** (low confidence): Raj Shamani → Bhavesh Jain, [YRCwfsryyLg @ 46:23](https://www.youtube.com/watch?v=YRCwfsryyLg&t=2768s)
+   - turn ends: “…So is it question here is, is it women borrowing more money or is it men running businesses borrowing on the name of their spouses because the rate on women gets cheaper?”
+   - next starts: “So today when women give their own gold, it could be for different purposes. It could be for the kids' educati…”
+15. **challenge** (low confidence): Raj Shamani → Bhavesh Jain, [YRCwfsryyLg @ 50:01](https://www.youtube.com/watch?v=YRCwfsryyLg&t=2988s)
+   - turn ends: “…Because there's none, right? Right now I don't think there is anyone any large bank or Fintech app which is famous enough for only women.”
+   - next starts: “So there are small, I would say cooperative banks or Mahila banks, but…”
+16. **challenge** (low confidence): Raj Shamani → Bhavesh Jain, [YRCwfsryyLg @ 57:11](https://www.youtube.com/watch?v=YRCwfsryyLg&t=3418s)
+   - turn ends: “…purposes. But do people in other states have enough gold as much as they have in Southern India? Wow. Because AP and Tamil Nadu, they are very big on gold.”
+   - next starts: “So we have seen in recent few years that the growth of gold is now pan India. Okay. It's no more restricted to…”
+17. **turn fix: now Bhavesh Jain**, **not a question**: Bhavesh Jain → Raj Shamani, [YRCwfsryyLg @ 58:41](https://www.youtube.com/watch?v=YRCwfsryyLg&t=3517s)
+   - turn ends: “…Thank you for having me on your show.”
+   - next starts: “Thank you for watching this episode till the end. We would love to know what you liked or disliked about this …”

@@ -78,7 +78,8 @@ rules' on the same gold, and the extra recall is worth its cost at the channel c
   re-check unchanged (host 87 / 2, LLM 99 / 4), host stays
 - ~~X1 non-speech labels~~ done 28 Dec (questions Exp 9): host 87 / 2, LLM 98 / 4, host stays
 - a new chunker or retrieval change in the benchmark (stored exchanges shape turns_v2 chunks)
-- new annotated shows (non-Nikhil formats) are added to `bench/diarization/`: the next expected trigger
+- ~~new annotated shows (non-Nikhil formats)~~ Raj Shamani added 29 Dec (questions Exp 11): host
+  29 / 0 on it (116 / 2 overall), host stays; the LLM re-run is deferred to after the MVP (Yash)
 - the question prompt, `question_model`, candidate rules (Q1-Q6) or run rules (R2b, R7) change
 - diarization or naming changes (model, merge gap, profiles)
 Say the result in the reply even when nothing flips.

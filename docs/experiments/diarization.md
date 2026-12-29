@@ -137,3 +137,48 @@ Nikhil Kamath across the three (coverage / purity): 0.88 / 0.94, 0.82 / 0.87, 0.
 
 **Next:** re-run `speakers exchanges` and re-chunk `turns_v1` with the fix; then podcast golden
 questions and turns_v1 vs pause_v1.
+
+## Exp 4: first non-Nikhil show, Raj Shamani (29 Dec 2026)
+
+**Setup**
+- "How Credit Scores Shape Your Financial Future | Bhavesh Jain | FO606 Raj Shamani"
+  (`YRCwfsryyLg`, 59 min, two people in one studio, auto captions only, no chapters).
+- Annotated blind by Yash in the annotation tool (126 turns), then reviewed against pyannote and
+  the captions' `>>` marks: he confirmed 10 interjections by ear and moved 4 boundaries; 2 more
+  fixes come from captions + pyannote (Raj's teaser question at 0:52, Bhavesh's "Thank you for
+  having me" at 58:40). Final: 148 turns, `spans` for teaser / channel promo / intro / outro.
+- **Convention change:** short interjections that carry an answer, a claim or a question are now
+  their own turns ("Phone.", "So not change, just continue."); bare backchannels are not. The
+  Nikhil references keep the old convention, so this file has more short turns than they do.
+- Report: `bench/results/20261229-231434_diarization.md` (Yash's run).
+
+**Result**
+
+| episode | raw DER | merged DER | missed | false alarm | confusion |
+|---|---|---|---|---|---|
+| YRCwfsryyLg (Raj Shamani, 2 people) | 0.156 | **0.090** | 0.035 | 0.004 | 0.051 |
+
+Bhavesh Jain 43.3 min, coverage / purity 0.956 / 0.969; Raj Shamani 14.3 min, 0.785 / 0.949.
+
+**What I read from it**
+- **In line with the Nikhil episodes** (merged DER 0.083-0.150), with the lowest missed speech so far.
+- **Confusion (5.1%) is higher, and about 2.2 points of it is the split host:** pyannote put Raj's
+  to-camera parts on their own label (SPEAKER_01, ~77 s). The one-to-one label -> person mapping
+  counts that label as confusion although naming fixes it (naming Exp 5, `--same-person`).
+  Without it, confusion is ~3% and Raj's coverage ~0.87, like Nikhil's (0.82-0.88).
+- **The host's quick questions are the weak spot on both shows.** pyannote has no change within
+  2 s of 61 of the reference's 139 speaker changes (83 within 1 s); most are Raj's short
+  questions and interjections. Answers (the guest's long turns) are attributed well.
+- **The captions' `>>` marks find almost all of those misses but are too noisy to act on alone**
+  (offline, against this reference): 60 of the 61 misses have a `>>` within 2 s, but only 69 of
+  the 224 `>>` marks away from a pyannote change are real changes (precision 0.31). A rule
+  splitting at every `>>` would be wrong ~70% of the time; `>>` can only say where to look.
+- **Caption mishears touch naming:** "Suraj" for "So Raj" (24:35), "Rajesh" for "Raj is" (40:54).
+  The vocative signal (N4) misses those, and an LLM could propose "Suraj" as a person.
+
+**Caveats:** one episode, one annotator; the 2 caption-based fixes are not confirmed by ear.
+
+**Decision (Yash, 29 Dec): Phase 2 is closed for the MVP.** What users see is answer quality,
+citation timestamps and who said a quoted claim; the remaining errors are mostly the host's
+short questions. Post-MVP: `>>`-guided splits (with a second check), a name-based attribution
+score next to DER, ad-read detection.

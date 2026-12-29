@@ -1,13 +1,30 @@
 # Next steps: checkpoint for whoever picks this up
 
-> **Standing check:** exchanges use the host rules; the LLM labeler is better on recall (99 vs 87
-> right askers) but has 4 wrong askers against 2 and costs about $0.04 an episode. Re-compare at
-> every trigger in `CLAUDE.md` ("Standing decision to re-check"); the next one is the voice check.
+> **Standing check:** exchanges use the host rules (116 right / 2 wrong askers on 4 episodes).
+> The LLM labeler re-check is deferred to after the MVP; triggers are in `CLAUDE.md`.
 
 **Keep this file current.** Update it at the end of every working session and whenever a step
 is finished, added or re-ordered (see `CLAUDE.md`). Newest state first; delete what's done.
 
-_Last updated: 26 Dec 2026 (evening)._
+_Last updated: 29 Dec 2026._
+
+## 29 Dec 2026: Phase 2 closed for the MVP
+
+- **Branch** `milestones/phase-2-speaker-diarization` is ready for a PR into `main`; Phase 3
+  starts on a new branch after the merge.
+- **Annotated:** 4 episodes on 2 channels (Nikhil Kamath x3, Raj Shamani x1:
+  `bench/diarization/YRCwfsryyLg.json`, with `spans` and 62 unreviewed draft question labels).
+- **Results:** merged DER 0.090-0.150; host-rule exchanges 116 right / 2 wrong askers; roles
+  36 / 0 on 6 episodes; naming handles a host split over two labels (Exp 5).
+- **Post-MVP leftovers:** listed under "Phase 2 closed for the MVP" in `docs/PLAN.md`.
+
+**Do next (Phase 3, plan in `docs/PLAN.md`):**
+1. 3a: retrieval legs + the combining experiment (RRF vs weighted RRF vs Yash's fixed split) +
+   teaser dedupe, on the 49 podcast + 31 monologue questions.
+2. 3b: hosted reranker (gpt-4.1-mini listwise vs a hosted cross-encoder API).
+3. Still open with Yash: who writes the validator / agent core; UI stack (proposed FastAPI + htmx).
+
+_Older notes below are history; where they disagree with this section, this section wins._
 
 ## Where things stand
 

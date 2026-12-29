@@ -46,6 +46,15 @@ Re-planned 19 Dec 2026 around `docs/ideas/conversation_aware_RAG.md`: answers at
 | 2g status | **Roles v1 built 28 Dec** | G1-G6 in `raven.speakers.roles`: non-speech -> none, role names -> role_voice, `channel_hosts` registry -> host / co-host, else a clear hand-off leader -> host, other voices with >= 3% of the speech -> guest, everything else unknown. Stored on `video_speakers` (role, role_confidence, role_signal; migration 0008), refreshed with names / exchanges. 6 episodes: 36 right, 0 wrong, 2 unknown, by behaviour alone (questions Exp 10). Co-hosts only via the registry; recurrence deferred. |
 | 2h | **Faces** (later) | Match voices to the people on screen using video frames. |
 
+**Phase 2 closed for the MVP (Yash, 29 Dec 2026).** The bar is practical: grounded answers,
+citations at the right moment, and quoted claims credited to the right person. On 4 annotated
+episodes (2 channels) merged DER is 0.090-0.150, the guests' answers are well attributed, and
+exchanges have 116 right / 2 wrong askers; the remaining errors are mostly the host's short
+questions (diarization Exp 4, questions Exp 11). **Post-MVP leftovers:** `>>`-guided turn splits
+with a second check; ad-read detection; a name-based attribution score next to DER; the LLM
+labeler re-check and the review of the 62 draft question labels on `YRCwfsryyLg`; N5 tested on a
+second split-host episode; recurrence for co-hosts; faces (2h).
+
 ### Phase 3 plan: retrieval agent (drafted 28 Dec 2026, for Yash's review)
 
 **Done when** (from the phase table): "what did X say about Y" returns X's own words with
@@ -59,7 +68,7 @@ golden questions with reference answers; the embedding and LLM caches; `citation
 
 | Step | What | Measured by |
 |---|---|---|
-| 3a | **Retrieval legs, benchmarked separately** (`raven.retrieval`): BM25 on the `tsvector` ('simple'), dense on the stored vectors, dense on chapter title + context + text (`@topics`, Exp 6), and hybrid = reciprocal rank fusion (RRF, k = 60) of the legs. Each leg returns ranked chunk ids, so fusion and the benchmark treat them alike. Exact cosine in the benchmark, the HNSW index in production (checked to return the same top-k). | `bench chunkers` grows a `--retriever` option: hit@5, MRR, coverage@800, bootstrap CIs, on both golden sets. Targets from Exp 5-6: Banga's one-line fact (BM25), the IT-services answer (`@topics`). |
+| 3a | **Retrieval legs, benchmarked separately** (`raven.retrieval`): BM25 on the `tsvector` ('simple'), dense on the stored vectors, dense on chapter title + context + text (`@topics`, Exp 6), and the ways to combine them, compared on the golden sets: RRF (k = 60), weighted RRF, and Yash's fixed split (top N from BM25, the rest from dense; he expects the legs to disagree on podcasts, where RRF gains least). **Teaser dedupe:** a chunk whose text recurs later in the same video (the cold-open montage, diarization Exp 4) gives way to the later, full occurrence. Each leg returns ranked chunk ids, so fusion and the benchmark treat them alike. Exact cosine in the benchmark, the HNSW index in production (checked to return the same top-k). | `bench chunkers` grows a `--retriever` option: hit@5, MRR, coverage@800, bootstrap CIs, on both golden sets. Targets from Exp 5-6: Banga's one-line fact (BM25), the IT-services answer (`@topics`). |
 | 3b | **Reranker** over the fused top 50: reads chapter title + speaker + text. Two candidates: an LLM listwise reranker (gpt-4.1-mini, cached; no install, costs per query) or a local multilingual cross-encoder (e.g. bge-reranker-v2-m3; free, Hinglish-aware, needs the Mac or a GPU-less CPU budget). Decided by the benchmark plus cost and latency per query. | same metrics; cost and p50 / p95 latency per query |
 | 3c | **Search tool with filters**: `search(query, speaker?, role?, topic?, channel?, date_from?, date_to?, k)`. A speaker filter keeps chunks where that person holds most of the chunk's speech (not merely appears), so "what did X say" doesn't return X's interviewer. Role filter (host / guest) from 2g; only `verified` or `probable` names ever match. Each hit carries video, start / end, a `youtube_timestamp_url`, speakers with their attribution state, topics and the exact text. | unit tests (filters, URL, attribution state); speaker questions' purity in the benchmark |
 | 3d | **Conversation tools, all time-anchored**: `get_exchange(video, t)` (the exchange around t: question, asker, answer span and text), `get_context(video, start, end, pad)` (the surrounding talk, speaker-tagged), `get_turns(video, speaker, start?, end?)`. They read transcripts, turns and exchanges, never chunk ids, so they survive re-chunking. | integration tests on the annotated episodes (the Ranbir and Badshah reversed-role questions must come back with the right asker) |
@@ -72,16 +81,21 @@ golden questions with reference answers; the embedding and LLM caches; `citation
 (tools with tests) -> 3e -> 3f (the loop: change, re-run `bench answers`, log) -> 3g, 3h alongside.
 Each step lands with its experiment log entry and docs, like Phase 2.
 
-**Open decisions for Yash:**
+**Decisions (Yash, 29 Dec 2026):** combining the legs is settled by experiment (RRF vs weighted
+RRF vs fixed split, above); the reranker is **hosted** (an M1 Air CPU cross-encoder would add more
+latency than a network call): gpt-4.1-mini listwise vs a hosted cross-encoder API, by the 3b
+benchmark; the budget (gpt-4.1-mini, ~$0.01 a question, ~$10 for development) is fine, and lower
+is better. **Proposed MVP scope (Claude, 29 Dec):** 3a, 3b, 3d, 3e with the validator, 3f, 3g (CLI
++ minimal UI); 3c filters and 3h traces after the MVP; summaries and suggested questions (the
+teaser `spans` are the editor's own picks) right after.
+
+**Still open:**
 1. **Who writes the agent core.** "Workflow per phase" says Yash implements `TODO(yash)` parts;
    Phase 2 drifted to Claude writing everything. Phase 3's agent graph (3e) and the RRF fusion
    (3a) are the most interview-relevant code in the project: proposed `TODO(yash)` for those two,
    Claude for plumbing, tools, tests and evals.
-2. **Reranker:** LLM vs local cross-encoder; proposed: benchmark both in 3b, then decide.
-3. **UI stack:** FastAPI + server-rendered HTML (htmx) is the smallest thing that works with the
+2. **UI stack:** FastAPI + server-rendered HTML (htmx) is the smallest thing that works with the
    existing API; a React app only if the UI grows past a few screens.
-4. **Answer model and budget:** gpt-4.1-mini by default; a per-question cost ceiling for `bench
-   answers` (say $0.01) so the eval loop stays cheap.
 
 ## Workflow per phase
 

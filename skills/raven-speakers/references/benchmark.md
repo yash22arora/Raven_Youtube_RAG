@@ -15,15 +15,21 @@ One file per episode in `bench/diarization/VIDEO_ID.json` (committed):
 
 Required: `video_id` (YouTube id), `turns` non-empty, each with `start` < `end` (seconds) and
 `label` = the person's real name. Everything else is optional. Loader: `speakers/reference.py`.
+Optional extras kept by the loader and the tool: `spans` (`[{kind, start, end}]`, kind = teaser /
+channel_promo / intro / outro), `notes` (free text) and a per-turn `note` (why a turn was added or moved).
 
 ## How to annotate an episode
 
 1. Play the episode with the annotation tool; add one turn per stretch of one person talking
    (breaths and short pauses inside a sentence do not need a new turn).
 2. Use the same exact name every time for the same person (names become `people.name`).
-3. Where people talk over each other, overlapping turns are fine. Music, clips and AI narration
+   Short interjections that carry an answer, a claim or a question get their own turn ("Phone.",
+   "So not change, just continue."); bare backchannels (hmm, okay, interesting) do not. Files
+   before 29 Dec 2026 (the Nikhil episodes) predate this rule.
+3. Note the teaser, channel promo, intro and outro times; they go in `spans`.
+4. Where people talk over each other, overlapping turns are fine. Music, clips and AI narration
    can be their own "person" (e.g. `AI Narrator`); they simply stay unmapped if pyannote misses them.
-4. Export the JSON to `bench/diarization/VIDEO_ID.json`. The video must already be diarized for
+5. Export the JSON to `bench/diarization/VIDEO_ID.json`. The video must already be diarized for
    scoring or naming to work.
 
 ## Running

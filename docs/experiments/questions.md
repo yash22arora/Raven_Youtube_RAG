@@ -444,3 +444,33 @@ voices=38: guest 24, host 6, none 3, role_voice 3, unknown 2`, voice for voice a
 is host by `registry` everywhere, including the two episodes where his name is only probable (by
 voice). The 2 unknown: Badshah (2.99% of the speech) and the panel's played clip.
 
+## Exp 11: exchanges on the first non-Nikhil show (29 Dec 2026)
+
+**Setup:** the Raj Shamani reference (`YRCwfsryyLg`, diarization Exp 4) carries 62 question
+labels drafted by me (60 Raj, 2 Bhavesh; 18 follow_up, 18 challenge, 14 qa, 12 leading; 13 low
+confidence, 3 in the teaser). **Not reviewed by Yash** (he chose to skip the 17-item review in
+`bench/diarization/question_review.md`). Host labeler only; Yash's run:
+`bench/results/20261229-231509_exchanges.md`.
+
+**Result (host rules)**
+
+| episode | gold | exchanges | found P / R | asker right / wrong / unknown |
+|---|---|---|---|---|
+| 5WOTYJKKits | 41 | 42 | 0.52 / 0.54 | 20 / 2 / 0 |
+| CoolKWgGMiE | 26 | 32 | 0.66 / 0.81 | 21 / 0 / 0 |
+| **YRCwfsryyLg** | 62 | 32 | **0.91 / 0.47** | **29 / 0 / 0** |
+| vPvnzWoK24Q | 57 | 64 | 0.72 / 0.81 | 46 / 0 / 0 |
+| all | 186 | 170 | 0.69 / 0.63 | 116 / 2 / 0 |
+
+**What I read from it**
+- **No wrong askers on the new show:** every exchange the host rules build has Raj as the asker,
+  and he is (29 / 29). The credibility side holds on a second channel.
+- **Recall is low (0.47):** the 33 missed gold questions are spread over all kinds (11
+  follow_up, 8 leading, 7 qa, 7 challenge) and are shorter (median 4.2 s vs 7.0 s found); this
+  host asks in quick bursts, which the host rules (and pyannote, Exp 4) under-split. A missed
+  exchange costs chunk context (the question isn't carried with its answer), not a wrong name.
+- The gold here is unreviewed and the convention is finer than the Nikhil files (interjections),
+  so the recall is a floor, not a comparison.
+
+**Decision (Yash, 29 Dec):** host rules stay; the LLM labeler re-run for this trigger and the
+label review are deferred to after the MVP (`CLAUDE.md`, "Standing decision to re-check").
