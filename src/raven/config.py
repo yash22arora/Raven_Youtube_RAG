@@ -18,6 +18,15 @@ class Settings(BaseSettings):
     youtube_api_key: str = ""
     openai_api_key: str = ""
     embedding_model: str = "text-embedding-3-small"
+    # Phase 2f: the small model that labels question turns (raven.speakers.questions)
+    question_model: str = "gpt-4.1-mini"
+    # Which labeler builds exchanges by default: host (2e), rules or llm (2f). The pipeline runs
+    # it after diarize/naming, so the default stays free and offline; use the CLI for llm.
+    question_labeler: str = "host"
+
+    # Phase 2: Hugging Face token for the pyannote models (optional until you diarize)
+    hf_token: str = ""
+    audio_dir: str = "data/audio"
 
 
 @lru_cache

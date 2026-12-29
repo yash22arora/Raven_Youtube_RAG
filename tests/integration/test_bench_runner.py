@@ -181,3 +181,120 @@ def test_new_question_embeddings_are_saved_even_when_no_chunk_needs_embedding(db
     run_chunker_benchmark(db_session, questions[1:], ["fine"], CachedEmbedder(third, store))
     assert second.calls == [[questions[1].question]]
     assert third.calls == []  # the new question's vector was committed by the second run
+
+
+def _diarize(db_session, video, turns, names):
+    from raven.models import Diarization, Person, VideoSpeaker
+
+    db_session.add(Diarization(video_id=video.id, model="fake", turns=turns))
+    for label, name in names.items():
+        person = Person(name=name)
+        db_session.add(person)
+        db_session.flush()
+        db_session.add(
+            VideoSpeaker(
+                video_id=video.id, label=label, person_id=person.id, attribution="verified"
+            )
+        )
+    db_session.flush()
+
+
+def test_speaker_purity_scores_only_questions_that_name_a_speaker(db_session, corpus):
+    video, questions = corpus
+    # 0-30 s Nikhil, 30-80 s Nikesh. Gold for q1 is 20-60 s.
+    _diarize(
+        db_session,
+        video,
+        [
+            {"start": 0.0, "end": 30.0, "label": "SPEAKER_00"},
+            {"start": 30.0, "end": 80.0, "label": "SPEAKER_01"},
+        ],
+        {"SPEAKER_00": "Nikhil Kamath", "SPEAKER_01": "Nikesh Arora"},
+    )
+    q1 = BenchQuestion(
+        "q1",
+        "How is nvidia doing?",
+        "well",
+        "attribution",
+        questions[0].gold,
+        speaker="Nikesh Arora",
+    )
+    result = run_chunker_benchmark(
+        db_session, [q1, questions[1]], ["fine", "coarse"], KeywordEmbedder(), k=2
+    )
+
+    fine_q1, fine_q2 = result.questions["fine"]
+    # fine: relevant top-2 chunks are 20-40 (10 s Nikhil, 10 s Nikesh) and 40-60 (Nikesh)
+    assert fine_q1.scores["speaker_purity"] == pytest.approx(30 / 40)
+    assert "speaker_purity" not in fine_q2.scores  # no speaker named
+    # coarse: the relevant top-2 chunks are 0-50 (30 Nikhil + 20 Nikesh) and 50-80 (30 Nikesh)
+    assert result.questions["coarse"][0].scores["speaker_purity"] == pytest.approx(50 / 80)
+    assert result.aggregates["fine"]["speaker_purity"] == pytest.approx(0.75)
+    assert result.aggregates["fine"]["purity_questions"] == 1
+    assert "purity" in render_markdown(result)
+
+
+def test_speaker_purity_is_absent_when_the_gold_video_has_no_diarization(db_session, corpus):
+    _, questions = corpus
+    q1 = BenchQuestion(
+        "q1", "nvidia?", "x", "attribution", questions[0].gold, speaker="Nikesh Arora"
+    )
+    result = run_chunker_benchmark(db_session, [q1], ["fine"], KeywordEmbedder(), k=2)
+
+    assert "speaker_purity" not in result.questions["fine"][0].scores
+    assert "speaker_purity" not in result.aggregates["fine"]
+
+
+# ---------------------------------------------------------------- retrieval variants (Exp 6)
+
+
+@pytest.fixture
+def chaptered(db_session):
+    """c2 and c1 say nothing about nvidia, but c1 sits in the chapter "Nvidia results"."""
+    video = make_video(db_session, make_channel(db_session))
+    news = make_chunk(db_session, video, text="nvidia old news", start=0, end=20, chunker="v")
+    other = make_chunk(db_session, video, text="margins elsewhere", chunk_index=1, start=80,
+                       end=100, chunker="v")  # fmt: skip
+    answer = make_chunk(db_session, video, text="margins are up", chunk_index=2, start=20,
+                        end=60, chunker="v")  # fmt: skip
+    answer.topics = ["Nvidia results"]
+    db_session.flush()
+    q = BenchQuestion(
+        "q", "How is nvidia doing?", "well", "opinion", [GoldSpan(video.youtube_video_id, 20, 60)]
+    )
+    return [q], (news, other, answer)
+
+
+def test_parse_variant():
+    from raven.bench.runner import VariantError, parse_variant
+
+    assert parse_variant("turns_v2").plain
+    assert parse_variant("turns_v2@topics").recipe == "topics"
+    got = parse_variant("turns_v2@chapter0.2")
+    assert (got.chunker, got.chapter_weight, got.spec) == ("turns_v2", 0.2, "turns_v2@chapter0.2")
+    for bad in ("turns_v2@chapter", "turns_v2@chapter2", "turns_v2@bm25"):
+        with pytest.raises(VariantError):
+            parse_variant(bad)
+
+
+def test_topics_variant_embeds_the_chapter_title_with_the_chunk(db_session, chaptered):
+    questions, (news, _, _) = chaptered
+    news.text = "tesla news"  # leave no chunk that says nvidia
+    db_session.flush()
+    embedder = KeywordEmbedder()
+    result = run_chunker_benchmark(db_session, questions, ["v", "v@topics"], embedder, k=1)
+
+    assert result.questions["v"][0].first_relevant_rank == 3  # nothing ties it to nvidia
+    assert result.questions["v@topics"][0].first_relevant_rank == 1  # its chapter does
+    assert any("Nvidia results\n\nmargins are up" in t for call in embedder.calls for t in call)
+
+
+def test_chapter_variant_adds_a_weighted_chapter_score(db_session, chaptered):
+    questions, (news, other, answer) = chaptered
+    result = run_chunker_benchmark(db_session, questions, ["v", "v@chapter0.5"], KeywordEmbedder())
+
+    plain = [c["chunk_id"] for c in result.questions["v"][0].top_k]
+    fused = [c["chunk_id"] for c in result.questions["v@chapter0.5"][0].top_k]
+    assert plain == [news.id, other.id, answer.id]
+    assert fused == [news.id, answer.id, other.id]  # 0 + 0.5 * 1 beats 0; still below 1.0
+    assert "v@chapter0.5" in render_markdown(result)

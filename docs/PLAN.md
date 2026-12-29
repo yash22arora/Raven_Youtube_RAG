@@ -15,16 +15,87 @@ Answers must:
 
 ## Phases
 
+Re-planned 19 Dec 2026 around `docs/ideas/conversation_aware_RAG.md`: answers attributed to a **person and a moment**. Speakers come before retrieval because they change what a chunk is (a turn, an exchange) and what retrieval can filter on.
+
 | # | Phase | Done when |
 |---|-------|-----------|
-| 0 | **Scaffold**: uv, Postgres + pgvector, schema, migrations, test harness | `make test` green |
-| 1 | **Ingestion + chunking** (deep phase): channel registry, uploads playlist, transcript fetch, clean-up, 3 chunking strategies compared on a small retrieval benchmark, YouTube chapters parsed from descriptions as chunk topics | chunks with exact timestamps for ~5 channels; experiment log names a winning chunker |
-| 2 | **Basic hybrid RAG + basic UI**: embeddings, full-text search, Reciprocal Rank Fusion, cited answers, `raven ask`, `/ask`, minimal Next.js page | ask a question in the browser, get cited timestamp links |
-| 3 | **Recency + creator diversification**: latest relevant video per creator, fallback when it's only a passing mention, per-creator caps | recency tests green on a fixture corpus |
-| 4 | **Stance extraction**: structured per-chunk claim extraction at ingest, grouping into bull / bear / conditional | opposing views appear as separate groups |
-| 5 | **Grounding**: citation validator, abstention, cross-encoder reranker | unsupported citations are caught and removed |
-| 6 | **UI polish**: answer cards like the brief's mock (creator, date, stance, "watch from 08:42") | demo-ready |
-| later | Golden set + LLM-as-judge eval harness (separate request) | |
+| 0 | **Scaffold**: uv, Postgres + pgvector, schema, migrations, test harness | done |
+| 1 | **Ingestion + chunking**: channels, uploads, captions, clean-up, 3 chunkers benchmarked (`pause_v1` wins), chapters as chunk topics | done (merged, PR #1) |
+| 2 | **Speaker diarization + attribution** (deep phase, below) | podcast chunks carry speaker names with an attribution state; a turn-aware chunker is in the benchmark |
+| 3 | **Retrieval agent with speaker + topic filters**: BM25, dense and hybrid benchmarked separately on the golden set; a LangGraph agent with tools `search(query, speaker?, topic?, channel?, date?)`, `get_exchange(video, t)`, `get_context(video, start, end, pad)`, `get_turns(video, speaker, ...)`; cited answers, `raven ask`, `/ask`, minimal UI | "what did X say about Y" returns X's own words with timestamp links; "what was he responding to" is answered via `get_exchange` |
+| 4 | **Claims with speakers**: per-chunk claims carrying speaker, stance and relation (agrees / challenges / clarifies); a claim's words always come from one speaker's own turn; a short "yes / agree" to a leading question is stored as "agreed with the framing" with both quotes, never as the answerer's words | disagreements between host and guest come out as separate, attributed claims; no answerer is quoted saying the host's words |
+| 5 | **Cross-episode + recency**: latest relevant discussion per speaker, opinion timeline per speaker | "has X changed their view on Y" answers with dated evidence |
+| 6 | **Grounding + UI**: citation validator, abstention, reranker, answer cards (speaker, attribution state, "watch from 08:42") | demo-ready |
+| later | **Multimodal**: faces from video frames to confirm speaker names; charts and slides on screen | |
+| later | LLM topics for videos with no chapters (parked) | |
+| post-MVP | **Hindi / Hinglish videos** (Yash, 28 Dec 2026): build and evaluate everything on English videos first; multi-language support comes after the MVP. See "Post-MVP: Hindi / Hinglish" below | |
+
+### Phase 2 plan: speaker diarization and attribution
+
+| Step | What | Notes |
+|---|---|---|
+| 2a | **Podcast corpus** | Nikhil Kamath (WTF) plus more interview channels. Audio through yt-dlp (audio only, kept as small mono files under `data/audio/`, gitignored). Same stop-on-block rule as captions. |
+| 2b | **Diarization with pyannote** on the Mac (`speaker-diarization-community-1`, free, Hugging Face token) | Output: speaker turns (start, end, label) and one voice embedding per label. No new transcription: the YouTube captions stay the text, and each caption segment gets the speaker whose turns overlap it most. |
+| 2c | **Naming speakers** | Labels (`SPEAKER_00`) become people: (1) an LLM reads the title, description and the first minutes and proposes names, (2) voice match: a label whose embedding is close to a known person's voice profile gets that name, (3) confirming a name makes it `verified` and improves that person's profile. Attribution states: `verified`, `probable`, `unknown`; an unnamed voice is never shown with a name. |
+| 2d | **Chunks with speakers** | `transcript_chunks.speakers` (names, GIN-indexed) next to `topics`. |
+| 2e | **Conversation structure + 4th chunker `turns_v1`** | `exchanges` table derived from merged speaker turns, keyed by time (video, start, end, question span, asker, answerers, kind: qa now; challenge / follow_up later), rebuilt whenever turns or names change, no foreign keys to chunks. `turns_v1`: a speaker change ends a chunk, a short question stays with its answer, long answers split with the pause rules; later parts of a split answer carry a `Q (asker): ...` header in the embedded text only (quotes stay exact). Benchmarked against `pause_v1` with podcast questions (who said what, question + answer, "did X agree with Y"). Needs 2-3 human-annotated episodes first. |
+| 2f | **Question turns + role-agnostic exchanges** (next) | **Decided 26 Dec: rules propose, an LLM decides.** Every hand-off that others answer for 3 s or more is a candidate. A small OpenAI model (`question_model`, default gpt-4.1-mini) reads a speaker-tagged passage around it and returns question / kind / confidence, at about $0.03 an episode, cached. Text rules (`?`, openers incl. Hinglish "kya / kaise / kyun", prompts) are the free baseline and fallback. The asker is always the diarized speaker, never the model's pick. Gate: keep the LLM only if it beats the rules by 0.10 F1 on the annotated episodes. Result (Exp 3): plain prompt v1 scored 0.78, missing the gate. With a long-turn guard (a run over 45 s counts as a question only if its ending reads like one) it scored 0.81 (0.80 leave-one-episode-out), against 0.69 for rules. Adopted, to be re-checked on non-Nikhil shows. **Exchanges default to the host rules (Yash, 26 Dec):** end to end the LLM labeler links 12 more questions to the right asker (99 vs 87, recall 0.80 vs 0.70) but has 4 wrong askers against 2, at about $0.04 an episode. It is re-checked at every trigger listed in `CLAUDE.md` ("Standing decision to re-check"), first when the voice check of short questions lands. Prompt v1 is frozen before the first run; any later prompt change is checked on non-Nikhil shows. Caption lines are split at `>>` speaker changes first. Exchanges are built from the labels (anyone can ask, Q6) via `speakers exchanges --labeler`, cached in `llm_cache`, and measured end to end with `bench exchanges` (asker right / wrong / unknown). An exchange is a question by ANYONE plus the other speakers' responses; the asker is whoever spoke the question. Kinds: `qa`, `follow_up`, `leading` (a claim asking for agreement, answered with agreement) and `challenge` (a claim or pushback answered with disagreement; in Nikhil's interviews it is twice as common as `leading`). Metric: asker accuracy, kind accuracy and leading-question recall against annotated turns (`"question": true`, `"question_kind"` in the reference JSON). |
+| 2f+ | **Automatic naming v1** (proposed 25 Dec: after 2f, before 2g) | Built from 2c's parts. Known voices are named by voice profile. One-off guests get a name proposed from the title / description / intro by an LLM, matched to the unnamed label that speaks most. Below the voice-match threshold, or when the signals disagree, the label stays unnamed and is flagged for a human (see "UI notes"). Measured leave-one-out on the annotated episodes: build profiles from the others, name the held-out one, compare. Bar: about 95% of speaking time named correctly and no confident wrong names. |
+| 2f+ status | **Automatic naming v1 built 26 Dec** | Leave-one-out 77% right, 0% wrong (naming Exp 2). `speakers auto-name` writes probable names only; probable names don't feed voice profiles (promotion to verified goes through the UI speaker check). Compilations get named once their source episodes' guests are verified. |
+| 2g | **Roles per voice per video** | host / co-host / guest / role voice / unknown, with confidence and the deciding signal. Signals, strongest first: a `channel_hosts` registry (filled once per channel, matched by voice profile, the channel name only pre-fills it), recurrence (the voice in most of a channel's episodes is a host), behaviour (hand-offs, question rate, talk-time share), later the title ("X x Y", "ft. Y"). Below a margin the role stays `unknown`. One pipeline with per-format weights in config, not code forks per channel type. Metric: role accuracy. |
+| 2g status | **Roles v1 built 28 Dec** | G1-G6 in `raven.speakers.roles`: non-speech -> none, role names -> role_voice, `channel_hosts` registry -> host / co-host, else a clear hand-off leader -> host, other voices with >= 3% of the speech -> guest, everything else unknown. Stored on `video_speakers` (role, role_confidence, role_signal; migration 0008), refreshed with names / exchanges. 6 episodes: 36 right, 0 wrong, 2 unknown, by behaviour alone (questions Exp 10). Co-hosts only via the registry; recurrence deferred. |
+| 2h | **Faces** (later) | Match voices to the people on screen using video frames. |
+
+**Phase 2 closed for the MVP (Yash, 29 Dec 2026).** The bar is practical: grounded answers,
+citations at the right moment, and quoted claims credited to the right person. On 4 annotated
+episodes (2 channels) merged DER is 0.090-0.150, the guests' answers are well attributed, and
+exchanges have 116 right / 2 wrong askers; the remaining errors are mostly the host's short
+questions (diarization Exp 4, questions Exp 11). **Post-MVP leftovers:** `>>`-guided turn splits
+with a second check; ad-read detection; a name-based attribution score next to DER; the LLM
+labeler re-check and the review of the 62 draft question labels on `YRCwfsryyLg`; N5 tested on a
+second split-host episode; recurrence for co-hosts; faces (2h).
+
+### Phase 3 plan: retrieval agent (drafted 28 Dec 2026, for Yash's review)
+
+**Done when** (from the phase table): "what did X say about Y" returns X's own words with
+timestamp links, and "what was he responding to" is answered via `get_exchange`. Measured, not
+eyeballed: every step below has a benchmark or a test before the next one builds on it.
+
+**Inputs we already have:** `turns_v2` chunks (diarized) and `pause_v1` (monologues) through
+`chunking.preferred`; chunk `speakers[]`, `topics[]`, `context`, `tsvector` and embeddings;
+`exchanges` keyed by time; voices with names, attribution and roles; 49 podcast + 31 monologue
+golden questions with reference answers; the embedding and LLM caches; `citations.py`.
+
+| Step | What | Measured by |
+|---|---|---|
+| 3a | **Retrieval legs, benchmarked separately** (`raven.retrieval`): BM25 on the `tsvector` ('simple'), dense on the stored vectors, dense on chapter title + context + text (`@topics`, Exp 6), and the ways to combine them, compared on the golden sets: RRF (k = 60), weighted RRF, and Yash's fixed split (top N from BM25, the rest from dense; he expects the legs to disagree on podcasts, where RRF gains least). **Teaser dedupe:** a chunk whose text recurs later in the same video (the cold-open montage, diarization Exp 4) gives way to the later, full occurrence. Each leg returns ranked chunk ids, so fusion and the benchmark treat them alike. Exact cosine in the benchmark, the HNSW index in production (checked to return the same top-k). | `bench chunkers` grows a `--retriever` option: hit@5, MRR, coverage@800, bootstrap CIs, on both golden sets. Targets from Exp 5-6: Banga's one-line fact (BM25), the IT-services answer (`@topics`). |
+| 3b | **Reranker** over the fused top 50: reads chapter title + speaker + text. Two candidates: an LLM listwise reranker (gpt-4.1-mini, cached; no install, costs per query) or a local multilingual cross-encoder (e.g. bge-reranker-v2-m3; free, Hinglish-aware, needs the Mac or a GPU-less CPU budget). Decided by the benchmark plus cost and latency per query. | same metrics; cost and p50 / p95 latency per query |
+| 3c | **Search tool with filters**: `search(query, speaker?, role?, topic?, channel?, date_from?, date_to?, k)`. A speaker filter keeps chunks where that person holds most of the chunk's speech (not merely appears), so "what did X say" doesn't return X's interviewer. Role filter (host / guest) from 2g; only `verified` or `probable` names ever match. Each hit carries video, start / end, a `youtube_timestamp_url`, speakers with their attribution state, topics and the exact text. | unit tests (filters, URL, attribution state); speaker questions' purity in the benchmark |
+| 3d | **Conversation tools, all time-anchored**: `get_exchange(video, t)` (the exchange around t: question, asker, answer span and text), `get_context(video, start, end, pad)` (the surrounding talk, speaker-tagged), `get_turns(video, speaker, start?, end?)`. They read transcripts, turns and exchanges, never chunk ids, so they survive re-chunking. | integration tests on the annotated episodes (the Ranbir and Badshah reversed-role questions must come back with the right asker) |
+| 3e | **Agent (LangGraph)**: plan (pick filters from the question: "what did X say" -> speaker filter; "what was he responding to" -> `get_exchange`) -> tool calls (max ~6) -> grounded answer with a citation on every claim -> validate -> answer or abstain. The validator checks that every citation points at retrieved evidence and that every quote's words sit in the cited speaker's own turn (attribution principle 1; leading questions per principle 3). Model configurable, gpt-4.1-mini by default. | 3f |
+| 3f | **Answer evaluation**: per golden question, an LLM judge scores correctness against the reference answer and faithfulness to the cited evidence (judge prompt frozen, judged on a sample by Yash first); citation precision (the cited span overlaps the gold range); attribution accuracy (quotes credited to the gold speaker); abstention on ~10 unanswerable questions (to be written). Cost, tokens and latency per question. | `bench answers`, logged as `docs/experiments/agent.md` |
+| 3g | **Interfaces**: `raven ask "..."` (CLI), `POST /ask` on the existing FastAPI app, and a minimal UI: question box, answer with cards (speaker, attribution badge, "watch from 08:42" link), and the speaker-check modal from "UI notes" (a 5-10 s clip, "who is this?", saved through `set_speaker_names`). | API tests; the modal's save path is the tested `set-name` path |
+| 3h | **Traces**: every run writes its plan, tool calls, evidence ids, tokens, cost and latency (JSON lines first; OpenTelemetry spans if it earns its keep). Needed to debug the agent and for 3f's cost numbers. | a trace per `bench answers` question |
+
+**Order and gates:** 3a -> 3b (retrieval quality is fixed before an agent sits on it) -> 3c / 3d
+(tools with tests) -> 3e -> 3f (the loop: change, re-run `bench answers`, log) -> 3g, 3h alongside.
+Each step lands with its experiment log entry and docs, like Phase 2.
+
+**Decisions (Yash, 29 Dec 2026):** combining the legs is settled by experiment (RRF vs weighted
+RRF vs fixed split, above); the reranker is **hosted** (an M1 Air CPU cross-encoder would add more
+latency than a network call): gpt-4.1-mini listwise vs a hosted cross-encoder API, by the 3b
+benchmark; the budget (gpt-4.1-mini, ~$0.01 a question, ~$10 for development) is fine, and lower
+is better. **Proposed MVP scope (Claude, 29 Dec):** 3a, 3b, 3d, 3e with the validator, 3f, 3g (CLI
++ minimal UI); 3c filters and 3h traces after the MVP; summaries and suggested questions (the
+teaser `spans` are the editor's own picks) right after.
+
+**Still open:**
+1. **Who writes the agent core.** "Workflow per phase" says Yash implements `TODO(yash)` parts;
+   Phase 2 drifted to Claude writing everything. Phase 3's agent graph (3e) and the RRF fusion
+   (3a) are the most interview-relevant code in the project: proposed `TODO(yash)` for those two,
+   Claude for plumbing, tools, tests and evals.
+2. **UI stack:** FastAPI + server-rendered HTML (htmx) is the smallest thing that works with the
+   existing API; a React app only if the UI grows past a few screens.
 
 ## Workflow per phase
 
@@ -42,6 +113,38 @@ DB constraints. Integration tests use a real Postgres. **No** asserting on LLM p
 the golden set + LLM-as-judge are for. LLM and YouTube calls are always behind an interface and
 replaced with fakes or recorded fixtures in tests.
 
+## Attribution principles (agreed 25 Dec 2026)
+
+Credibility means every quoted word is credited to the person who actually said it.
+
+1. **Words are attributed from the diarized turn they sit in** (label -> person -> attribution
+   state), never from a role. Host/guest roles add context (who asked, who answered) only.
+2. **Questions are decided per turn from what was said**, by anyone; the host role is a prior.
+3. **Leading questions are a separate case**: a claim phrased by the asker and confirmed with a
+   short yes is "agreed with the framing", quoting both, never the answerer's own words.
+4. **Unknown beats wrong**: a voice, a role or a question below its confidence margin stays
+   `unknown` and is shown as such.
+5. **Measure before generalizing**: role accuracy, asker accuracy and leading-question recall on
+   annotated episodes from several formats (interview, co-hosted, panel, third-party clips,
+   compilation), not only Nikhil Kamath's channels.
+
+## UI notes (for Phase 3's minimal UI and Phase 6)
+
+- **Speaker check for flagged voices (Yash, 25 Dec 2026).** When a voice is unnamed, or named
+  below the confidence margin, the UI plays a 5-10 s clip of the actual video at a moment where
+  only that voice speaks (YouTube embed with start/end). It asks in a modal "who is this?",
+  offering the proposed name, the episode's other people, "someone else (type a name)" and
+  "not sure". Saving goes through the normal naming path: the label becomes `verified` with
+  method `manual`, the person's voice profile updates, and the video's exchanges, `turns_v2`
+  chunks and chunk speakers are rebuilt, so one answer fixes every chunk of that voice in that
+  episode. "Not sure" keeps it `unknown`.
+  - **Pick the clip carefully:** the label's longest turn with no overlapping speech, avoiding
+    the first and last second of the turn. Offer a second clip if the first one is unclear.
+  - **Keep a record:** store who confirmed it and when, so a wrong manual name can be traced
+    and undone.
+  - **Spread it:** after a confirmation, re-match that voice in the person's other unnamed
+    episodes and flag the new matches instead of naming them silently.
+
 ## Design decisions (and why)
 
 | Decision | Why |
@@ -52,7 +155,12 @@ replaced with fakes or recorded fixtures in tests.
 | Full-text search with the `'simple'` config | English stemming/stopwords would mangle romanised Hindi; `simple` = lowercase + split. Revisit if English recall suffers. |
 | `text-embedding-3-small`, `vector(1536)`, HNSW cosine index | OpenAI-only stack; handles Hinglish reasonably; the size is frozen in migration 0001. |
 | `published_at` only; `claim_context_date` deferred | Extracting "what date is this claim about" reliably is hard; revisit after evals exist. |
-| No Celery/Redis/Whisper in the MVP | `raven ingest` CLI (cron later) is enough for ~10 channels. |
+| No Celery/Redis in the MVP | `raven ingest` CLI (cron later) is enough for ~10 channels. |
+| **Diarization with pyannote, locally; captions stay the text** | OpenAI's only speaker-labelling model (`gpt-4o-transcribe-diarize`) is deprecated and shuts down on 26 Feb 2027, and its replacement documents no speaker labels. pyannote is free, open source and gives voice embeddings for cross-episode matching. Keeping the YouTube captions as the text keeps chunk timestamps and the existing benchmark comparable; diarization only adds "who". |
+| **Merge same-speaker turns with gaps <= 1.0 s, at read time** | pyannote cuts a turn at every breath (749 turns for 77 human turns on the first episode). Merging short same-speaker pauses with no one else speaking cut DER from 17.3% to 9.7% (missed speech 14.3% -> 6.6%; confusion stays 1.4%). Raw turns stay stored, so the gap can be re-tuned without re-running pyannote. `docs/experiments/diarization.md`, Exp 1. |
+| **Human-annotated episodes are the diarization gold set** (`bench/diarization/<video_id>.json`) | Scores pyannote (DER, per-person coverage and purity) and names that episode's voices as `verified`, which seeds the voice profiles for cross-episode matching. |
+| **Audio as 48 kbps, 16 kHz mono MP3** (was FLAC) | YouTube's audio is already lossy, so a lossless copy gained nothing and cost ~3x the disk (~60 vs ~22 MB per hour). 48 kbps keeps speech detail for voice embeddings; lower bitrates risk blurring them. Old `.flac` files still work; `diarize --delete-audio` frees disk after storing turns. |
+| **No `linked_chunk_id`; conversation structure is time-anchored and fetched by the agent** | Chunk ids change on every re-chunk and differ per chunker, an answer can span several chunks and follow-ups refer back, so a stored chunk-to-chunk pointer breaks and covers one use case. `exchanges` keyed by (video, time) survive re-chunking and serve every chunker; the Phase 3 agent calls `get_exchange` / `get_context` when it needs the question or surrounding talk. |
 | **Shorts skipped** (videos under 180 s are not stored) | Short clips rarely contain real analysis and would add noise chunks. Threshold is a parameter of `discover_videos`. |
 | **Transcript language order**: manual EN, auto EN, manual HI, auto HI. No translation | Provisional. Keeps the creator's own words. Hindi auto-captions are used as they are (Devanagari) and left to the multilingual embedding model; see the open question below before trusting keyword search on them. |
 | **`TranscriptBlocked` stops the whole run** and leaves videos `pending` | A block (IP ban, rate limit, PO token) is not the video's fault; marking videos failed would poison the data. Re-run later or from a home connection. |
@@ -65,19 +173,31 @@ replaced with fakes or recorded fixtures in tests.
 | **Embedding cache** (`embedding_cache`, key = model + sha256 of the exact text) | Every text sent to OpenAI is stored with its vector, so re-chunking, tuning and re-running the benchmark only pay for texts never seen before. Keyed by model because vectors from different models aren't comparable. Committed together with the chunks that used it. |
 | Stances: bullish, bearish, neutral, conditional, uncertain | Ambiguous statements shouldn't be forced into bull/bear (per the brief). |
 
-## Direction: conversation-aware RAG (proposal, 19 Dec 2026, to agree before Phase 2)
+## Direction: conversation-aware RAG (agreed 19 Dec 2026)
 
 Source: `docs/ideas/conversation_aware_RAG.md`. The aim is answers attributed to a **person and a moment**: who said it, what exactly, when, in what exchange, and whether others agreed. What we have and what it maps to:
 
 | Idea-doc piece | Where Raven stands | Proposed next step |
 |---|---|---|
-| Topic-based navigation and `topic` filters | Chapters on every chunk (this phase) | Use `topics` as a retrieval filter and on answer cards (Phase 2) |
+| Topic-based navigation and `topic` filters | Done: chapters on every chunk (Phase 1) | `topics` as a retrieval filter and on answer cards (Phase 3) |
 | Timestamp-exact citations | Done: chunk times come from caption segments | Keep; add citation precision to the eval set |
-| BM25 + vector, benchmarked separately | `tsvector` column exists; benchmark harness exists | Phase 2: benchmark BM25, dense and hybrid with the golden set |
-| Speaker diarization and identity mapping | Not started; captions have no speakers | yt-dlp audio for podcast-style videos, WhisperX + pyannote, manual speaker mapping first, three attribution states (verified / probable / unknown) |
+| BM25 + vector, benchmarked separately | `tsvector` column exists; benchmark harness exists | Phase 3: benchmark BM25, dense and hybrid with the golden set |
+| Speaker diarization and identity mapping | Phase 2: audio, pyannote turns and voice embeddings, speakers on chunks built | Naming (LLM guess from the intro, voice match across episodes), three attribution states (verified / probable / unknown); faces later |
 | Conversation-aware chunks (question + answer, claim + counterclaim) | Pause chunker keeps exchanges whole better than the others | Needs speaker turns; a turn-aware chunker becomes a new entry in the chunking benchmark |
 | Claims, stances, agreement | Phase 4 (`chunk_claims` table exists) | Extend claims with speaker + relation (agrees / challenges) |
 | Opinion over time, cross-episode | `published_at` on every chunk | Per-speaker claim timeline once claims carry speakers |
+
+## Post-MVP: Hindi / Hinglish (bookmarked 28 Dec 2026)
+
+Decided by Yash: the MVP is English-first; Hindi and Hinglish ingestion is post-MVP. Until then,
+new benchmark and annotation episodes are English. What it will need, from what we already know:
+the Devanagari caption question below, Hinglish question openers (already in the 2f text rules),
+a multilingual reranker (3b), and naming / question-labeler re-checks on Hindi episodes.
+
+Bookmarked episodes for when it starts:
+- https://www.youtube.com/watch?v=w-9tTQZm1Zk : mostly English, a few Hindi sentences (a gentle
+  first test).
+- Yash has more that are mostly Hindi; add them here when the work starts.
 
 ## Open questions for Phase 1
 

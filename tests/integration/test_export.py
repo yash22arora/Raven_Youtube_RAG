@@ -15,6 +15,7 @@ def test_export_includes_video_metadata(db_session, tmp_path, monkeypatch):
     video = make_video(db_session, make_channel(db_session, name="Creator X"), title="My title")
     video.duration_seconds = 600
     video.description = "0:00 Intro\n1:00 NVIDIA"
+    video.chapters = [{"start": 0.0, "end": 600.0, "title": "Intro"}]
     db_session.add(
         Transcript(video_id=video.id, language="en", is_generated=True, segments=[{"text": "hi"}])
     )
@@ -36,3 +37,4 @@ def test_export_includes_video_metadata(db_session, tmp_path, monkeypatch):
     assert data["duration_seconds"] == 600
     assert data["description"] == "0:00 Intro\n1:00 NVIDIA"
     assert data["published_at"].startswith("2026-12-07")
+    assert data["chapters"] == [{"start": 0.0, "end": 600.0, "title": "Intro"}]

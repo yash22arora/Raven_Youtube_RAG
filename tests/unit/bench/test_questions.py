@@ -60,3 +60,26 @@ def test_errors_name_the_line(tmp_path, row, message):
     path = write(tmp_path, good(id="q00"), row)
     with pytest.raises(QuestionFileError, match=message):
         load_questions(path)
+
+
+def test_optional_speaker_field(tmp_path):
+    p = tmp_path / "q.jsonl"
+    p.write_text(
+        '{"id": "a", "question": "q", "answer": "x", "type": "attribution", "speaker": "Badshah",'
+        ' "gold": [{"video_id": "v", "start": 1, "end": 2}]}\n'
+        '{"id": "b", "question": "q", "answer": "x", "type": "fact",'
+        ' "gold": [{"video_id": "v", "start": 1, "end": 2}]}\n'
+    )
+    a, b = load_questions(p)
+    assert a.speaker == "Badshah"
+    assert b.speaker == ""
+
+
+def test_speaker_must_be_a_non_empty_string(tmp_path):
+    p = tmp_path / "q.jsonl"
+    p.write_text(
+        '{"id": "a", "question": "q", "answer": "x", "type": "fact", "speaker": "",'
+        ' "gold": [{"video_id": "v", "start": 1, "end": 2}]}\n'
+    )
+    with pytest.raises(QuestionFileError, match="speaker"):
+        load_questions(p)

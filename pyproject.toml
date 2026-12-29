@@ -13,6 +13,7 @@ dependencies = [
     "pgvector>=0.3.6",
     "psycopg[binary]>=3.2",
     "pydantic-settings>=2.6",
+    "scipy>=1.18.1",
     "sqlalchemy>=2.0.36",
     "tiktoken>=0.8",
     "typer>=0.15",
@@ -20,6 +21,10 @@ dependencies = [
     "youtube-transcript-api>=1.2",
     "yt-dlp>=2026.12.12",
 ]
+
+[project.optional-dependencies]
+# Speaker diarization (Phase 2). Heavy (torch): `uv sync --extra diarize`, on the Mac only.
+diarize = ["pyannote.audio>=4", "soundfile"]
 
 [project.scripts]
 raven = "raven.cli:app"

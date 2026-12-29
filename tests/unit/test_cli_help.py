@@ -18,8 +18,22 @@ COMMANDS = [
     ["ingest", "export-transcripts"],
     ["chunks"],
     ["chunks", "show"],
+    ["speakers"],
+    ["speakers", "fetch-audio"],
+    ["speakers", "diarize"],
+    ["speakers", "show"],
+    ["speakers", "name"],
+    ["speakers", "exchanges"],
+    ["speakers", "profiles"],
+    ["speakers", "rebuild-profiles"],
+    ["speakers", "eval-questions"],
+    ["speakers", "export-turns"],
+    ["speakers", "eval-naming"],
+    ["speakers", "auto-name"],
     ["bench"],
     ["bench", "chunkers"],
+    ["bench", "diarization"],
+    ["bench", "exchanges"],
 ]
 
 

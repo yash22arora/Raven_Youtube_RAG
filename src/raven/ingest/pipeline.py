@@ -18,9 +18,17 @@ from sqlalchemy.orm import Session
 
 from raven.ingest.chapters import Chapter, parse_chapters, topics_for_span
 from raven.ingest.chunking import Chunker
+from raven.ingest.chunking.turns import TurnsChunker
 from raven.ingest.clean import clean_segments
 from raven.ingest.types import Segment
-from raven.models import Channel, Transcript, TranscriptChunk, Video
+from raven.models import Channel, ExchangeRow, Transcript, TranscriptChunk, Video
+from raven.speakers.pipeline import (
+    named_turns,
+    speaker_names_for_span,
+    video_host,
+    video_speaker_context,
+)
+from raven.speakers.turns import label_segments
 from raven.youtube.chapters import ChapterFetchError, ChapterSource
 from raven.youtube.data_api import YouTubeDataClient
 from raven.youtube.transcripts import (
@@ -316,13 +324,20 @@ def chunk_videos(
     clean: CleanFn = clean_segments,
     rechunk: bool = False,
     video_ids: Sequence[int] | None = None,
+    turns_questions: str = "stored",
 ) -> ChunkReport:
     """Chunk every video that has a transcript, one commit per video.
 
     Videos that already have chunks from THIS chunker are skipped unless `rechunk` is set, in
     which case only this chunker's rows are replaced. Other chunkers' rows are never touched.
     `video_ids` are database ids (videos.id), not YouTube ids.
+
+    A TurnsChunker also gets one speaker per caption segment when the video is diarized; without
+    a diarization it falls back to its plain pause rules. Its questions come from the stored
+    exchanges (T3', `turns_questions="stored"`) or, for experiments, the host rule (T3, "host").
     """
+    if turns_questions not in ("stored", "host"):
+        raise ValueError(f"turns_questions must be stored or host, not {turns_questions!r}")
     query = select(Video).where(Video.id.in_(select(Transcript.video_id))).order_by(Video.id)
     if video_ids is not None:
         query = query.where(Video.id.in_(video_ids))
@@ -344,7 +359,26 @@ def chunk_videos(
         raw = [
             Segment(s["text"], float(s["start"]), float(s["duration"])) for s in transcript.segments
         ]
-        chunks = chunker.chunk(clean(raw))
+        segments = clean(raw)
+        turns = named_turns(session, video) if isinstance(chunker, TurnsChunker) else None
+        if turns is None:
+            chunks = chunker.chunk(segments)
+        else:
+            stored = session.execute(
+                select(ExchangeRow.question_start, ExchangeRow.question_end, ExchangeRow.asker)
+                .where(ExchangeRow.video_id == video.id)
+                .order_by(ExchangeRow.question_start)
+            ).all()
+            chunks = chunker.chunk_with_speakers(
+                segments,
+                label_segments(segments, turns),
+                host=video_host(session, video, turns),
+                # T3': the stored exchanges say who asked what; without any, the host rule
+                questions=([tuple(row) for row in stored] or None)
+                if turns_questions == "stored"
+                else None,
+            )
+        speaker_context = video_speaker_context(session, video.id)  # None: not diarized
         chapters = [Chapter.from_dict(d) for d in video.chapters] if video.chapters else []
         session.execute(
             delete(TranscriptChunk).where(
@@ -357,11 +391,17 @@ def chunk_videos(
                 chunker=chunker.name,
                 chunk_index=c.index,
                 text=c.text,
+                context=c.context,
                 start_seconds=c.start_seconds,
                 end_seconds=c.end_seconds,
                 token_count=c.token_count,
                 topics=topics_for_span(chapters, c.start_seconds, c.end_seconds)
                 if chapters
+                else [],
+                speakers=speaker_names_for_span(
+                    speaker_context[0], speaker_context[1], c.start_seconds, c.end_seconds
+                )
+                if speaker_context
                 else [],
             )
             for c in chunks

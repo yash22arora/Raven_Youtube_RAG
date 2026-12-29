@@ -9,6 +9,11 @@ transcripts        the RAW caption segments exactly as fetched (JSONB). Kept so 
                    re-chunk with a new strategy without hitting YouTube again.
 transcript_chunks  chunks produced by a named chunker. Several chunkers can coexist
                    (column `chunker`), which is how the Phase 1 comparison works.
+people             named speakers, with a voice profile (embedding) for matching across episodes
+diarizations       one per video: the speaker turns pyannote found (JSONB)
+video_speakers     one per (video, label): who a label is (person + attribution state), its voice
+                   embedding and speaking time
+exchanges          question + answer spans by time (who asked, who answered), derived from turns
 chunk_claims       Phase 4: claim-level stance extraction (bullish/bearish/...)
 query_logs         every question, what was retrieved and what was answered (debugging + evals)
 embedding_cache    every text ever embedded, keyed by (model, sha256 of the text), so re-chunking
@@ -110,6 +115,7 @@ class TranscriptChunk(Base):
         CheckConstraint("start_seconds >= 0", name="ck_chunks_start_nonneg"),
         Index("ix_chunks_text_search", "text_search", postgresql_using="gin"),
         Index("ix_transcript_chunks_topics", "topics", postgresql_using="gin"),
+        Index("ix_transcript_chunks_speakers", "speakers", postgresql_using="gin"),
         Index(
             "ix_chunks_embedding_hnsw",
             "embedding",
@@ -123,17 +129,107 @@ class TranscriptChunk(Base):
     chunker: Mapped[str] = mapped_column(String(64))  # strategy + version, e.g. "time_window_v1"
     chunk_index: Mapped[int] = mapped_column(Integer)
     text: Mapped[str] = mapped_column(Text)
+    # Embedded together with `text` but never shown or quoted (turns_v1); NULL otherwise.
+    context: Mapped[str | None] = mapped_column(Text)
     start_seconds: Mapped[float] = mapped_column(Float)
     end_seconds: Mapped[float] = mapped_column(Float)
     token_count: Mapped[int | None] = mapped_column(Integer)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
     # Titles of the YouTube chapters this chunk overlaps, most-overlapped first ([] = none).
     topics: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=sql_text("'{}'"))
+    # Names of the people speaking in this chunk, most speaking time first ([] = unknown or no
+    # diarization). Only labels with a name and attribution != 'unknown' are listed.
+    speakers: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=sql_text("'{}'"))
     # 'simple' config = lowercase + split, no English stemming. Chosen because the corpus is
     # English + Hinglish: English stemming would mangle romanised Hindi words.
     text_search: Mapped[str] = mapped_column(
         TSVECTOR, Computed("to_tsvector('simple', text)", persisted=True)
     )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Person(Base):
+    __tablename__ = "people"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(Text, unique=True)
+    # Voice profile; no fixed size because it depends on the diarization model.
+    voice_embedding: Mapped[list[float] | None] = mapped_column(Vector())
+    voice_samples: Mapped[int] = mapped_column(Integer, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Diarization(Base):
+    __tablename__ = "diarizations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    video_id: Mapped[int] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"), unique=True)
+    model: Mapped[str] = mapped_column(String(128))
+    # [{"start": 0.0, "end": 12.4, "label": "SPEAKER_00"}, ...] (Turn.to_dict())
+    turns: Mapped[list[dict]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VideoSpeaker(Base):
+    __tablename__ = "video_speakers"
+    __table_args__ = (UniqueConstraint("video_id", "label", name="uq_video_speakers_video_label"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    video_id: Mapped[int] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"))
+    label: Mapped[str] = mapped_column(String(32))  # SPEAKER_00 ...
+    person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id", ondelete="SET NULL"))
+    # verified / probable / unknown; an 'unknown' voice is never shown with a name.
+    attribution: Mapped[str] = mapped_column(String(16), server_default="unknown")
+    method: Mapped[str | None] = mapped_column(String(16))  # manual / llm / voice
+    confidence: Mapped[float | None] = mapped_column(Float)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector())
+    speaking_seconds: Mapped[float] = mapped_column(Float, server_default="0")
+    # 2g: host / co-host / guest / role_voice / none (non-speech) / unknown, how sure, and the
+    # signal that decided it (registry / handoffs / name / not_host / non_speech).
+    role: Mapped[str | None] = mapped_column(String(16))
+    role_confidence: Mapped[float | None] = mapped_column(Float)
+    role_signal: Mapped[str | None] = mapped_column(String(16))
+
+    person: Mapped[Person | None] = relationship()
+
+
+class ChannelHost(Base):
+    """2g registry: who hosts a channel (filled once per channel by a human). Matched to a
+    video's voices by name, so it works wherever voice matching or naming found the person."""
+
+    __tablename__ = "channel_hosts"
+
+    channel_id: Mapped[int] = mapped_column(
+        ForeignKey("channels.id", ondelete="CASCADE"), primary_key=True
+    )
+    person_id: Mapped[int] = mapped_column(
+        ForeignKey("people.id", ondelete="CASCADE"), primary_key=True
+    )
+    role: Mapped[str] = mapped_column(String(16), server_default="host")  # host / co-host
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    person: Mapped[Person] = relationship()
+
+
+class ExchangeRow(Base):
+    """A question and its answer (raven.speakers.exchanges.Exchange), keyed by time."""
+
+    __tablename__ = "exchanges"
+    __table_args__ = (Index("ix_exchanges_video_start", "video_id", "start_seconds"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    video_id: Mapped[int] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"))
+    start_seconds: Mapped[float] = mapped_column(Float)
+    end_seconds: Mapped[float] = mapped_column(Float)
+    question_start: Mapped[float] = mapped_column(Float)
+    question_end: Mapped[float] = mapped_column(Float)
+    # Person names, or the raw label (SPEAKER_03) for a voice that is not named.
+    asker: Mapped[str] = mapped_column(Text)
+    answerers: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    kind: Mapped[str] = mapped_column(String(16), server_default="qa")
+    # How the question was decided: "host" (2e host rules), "rules" or "llm" (2f labelers)
+    source: Mapped[str] = mapped_column(String(16), server_default="host")
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -167,6 +263,17 @@ class QueryLog(Base):
     retrieved: Mapped[list | None] = mapped_column(JSONB)  # chunk ids + scores per stage
     answer: Mapped[str | None] = mapped_column(Text)
     latency_ms: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class LLMCache(Base):
+    """Every LLM answer paid for (raven.llm.DBCachedJSON), keyed by model + prompt hash."""
+
+    __tablename__ = "llm_cache"
+
+    model: Mapped[str] = mapped_column(String(64), primary_key=True)
+    prompt_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    answer: Mapped[dict] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
