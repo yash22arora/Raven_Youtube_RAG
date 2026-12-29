@@ -181,3 +181,52 @@ the model quotes the line it relied on ("within Daily Hunt"), the quote must be 
 own lines, and the description must tie the org to that name ("Umang Bedi - Co-founder of Josh
 and Dailyhunt"). Not built.
 
+## Exp 5: one person, two labels (Raj Shamani, YRCwfsryyLg, 28 Dec 2026)
+
+**First non-Nikhil episode** ("How Credit Scores Shape Your Financial Future | Bhavesh Jain |
+FO606 Raj Shamani"). Yash's step-1 run, before any correction:
+
+| voice | speaking | role (behaviour) | auto-name dry run |
+|---|---|---|---|
+| SPEAKER_00 | 40:16 | guest, not_host | Bhavesh Jain (llm, 1.00) |
+| SPEAKER_02 | 11:26 | host, handoffs | none proposed |
+| SPEAKER_01 | 1:16 | unknown (2.4% of the speech) | Raj Shamani (llm, 1.00) |
+
+Yash by ear: **SPEAKER_01 and SPEAKER_02 are both Raj Shamani.** SPEAKER_01 is him talking to
+camera (intro 2:18-3:13, a mid-roll at 40:33, the outro at 58:39); SPEAKER_02 is him talking to
+the guest. Different recording setups, so pyannote heard two voices.
+
+What went right and wrong:
+- Behaviour found the host (SPEAKER_02, hand-offs) with no registry: roles generalise to a
+  non-Nikhil interview.
+- The LLM named the to-camera label from its self-intro, then N3 (one name per label) left the
+  host's own conversation voice unnamed. One name per label is wrong for this format.
+
+**Can the two labels be merged by voice alone? No.** Within-video cosine between the label
+embeddings, all 133 label pairs across the 7 exported episodes:
+
+| pair | cosine | same person? |
+|---|---|---|
+| Raj to camera vs Raj to guest (YRCwfsryyLg) | 0.694 | yes |
+| Tanmay Bhat vs Varun Mayya (panel) | 0.615 | no |
+| Aprameya vs Tanmay (panel) | 0.520 | no |
+| every other pair | <= 0.50 | no |
+
+Time overlap doesn't separate them either (0.05 vs 0.04). People recorded in the same room look
+alike, and one person in two setups looks different, so a merge threshold between 0.62 and 0.69
+would be a guess on one example.
+
+**What changed instead:**
+- **N5:** a voice match may name several labels as one person, when each label clears N1
+  (cosine >= 0.70, margin >= 0.15) against that person's profile on its own. Profiles are built
+  across episodes, where the evidence is strong (own profile 0.92-0.95, any other person <= 0.42
+  in Exp 1). LLM names stay one per label.
+- **`set-name --same-person`:** puts one name on two labels when a human says so; without it,
+  set-name still refuses a repeated name (typo guard).
+- **Roles G4b:** a second label carrying the host's name is the host too (signal `same_person`).
+- Named turns already merge two labels with one name into one speaker, so exchanges, chunk
+  speakers and turns_v2 treat Raj as one person once both are named.
+
+Once Yash names both labels Raj, his profile averages both setups, so later Raj Shamani episodes
+can name both labels by voice (N5).
+

@@ -60,6 +60,7 @@ uv run raven speakers eval-naming                  # automatic naming (2f+) leav
 uv run raven speakers auto-name [--video ID] [--apply]  # name unknown voices: voice, then title/description (probable)
                                                    # "TO CHECK" lines: no transcript line ties the name to that voice; never written
 uv run raven speakers set-name --video ID SPEAKER_04="Tanmay Bhat" ...  # name voices by ear (verified; feeds voice profiles)
+                                                   # --same-person: one name on two labels (pyannote split one person by setup)
 uv run raven speakers hosts --channel "Nikhil Kamath" --add "Nikhil Kamath" [--co-host]  # 2g host registry (lists it without --add)
 uv run raven speakers roles [--video ID]               # 2g: role per voice, shown by `speakers show`
 uv run raven speakers embed-clips --spans data/clips/spans.json --out data/clips/vectors.json  # Mac: embed short clips (voice check, measuring)

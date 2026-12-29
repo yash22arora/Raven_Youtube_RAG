@@ -142,6 +142,34 @@ defaults to `auto` (turns_v1 where diarized, else pause_v1); diarizing creates t
      `uv run raven speakers hosts --channel <Nikhil's channel> --add "Nikhil Kamath"`,
      `uv run raven speakers roles`, `uv run raven speakers show`. Then Phase 2 needs only the
      non-Nikhil re-check (annotate 2-3 other shows); 2h faces after Phase 3.
+   - **28 Dec (night): Phase 3 plan drafted** in `docs/PLAN.md` ("Phase 3 plan"): 3a retrieval
+     legs (BM25, dense, @topics, RRF) -> 3b reranker -> 3c search with filters -> 3d time-anchored
+     conversation tools -> 3e LangGraph agent with a citation / attribution validator -> 3f answer
+     evals -> 3g CLI / API / minimal UI -> 3h traces. **Yash:** review it and settle its 4 open
+     decisions; meanwhile ingest the non-Nikhil episodes (runbook in the 28 Dec chat).
+   - **28 Dec, first non-Nikhil episode (Raj Shamani, YRCwfsryyLg; naming Exp 5):** pyannote
+     split Raj into two labels (to camera vs to guest). Built N5 (a voice match may name two
+     labels), `set-name --same-person`, roles G4b. Voice alone can't merge labels (two panelists
+     reach 0.62, the split Raj 0.69).
+     **Check of YRCwfsryyLg after naming (offline, from the export):** names and roles right
+     (Raj host on both labels, Bhavesh guest, no non-speech label). Auto captions (336 `>>`
+     markers), no chapters. Host rules: 32 exchanges, all asked by Raj; text rules: 25 (6 by
+     Bhavesh). Two new problems, both generic:
+     (1) **cold-open teaser**: 0:00-2:15 is clips from later in the talk (8 of its passages
+     recur at 3:43-31:11), so retrieval would find each moment twice, once cut and re-edited;
+     proposed T8: mark a pre-intro passage whose text recurs later as a teaser and keep it out
+     of retrieval and exchanges;
+     (2) **missed speaker change in a quick cut**: pyannote gives 27.3-37.6 s to Raj, but
+     Bhavesh answers from 31.7 s (the caption has a `>>` there); likewise "Thank you for having
+     me on your show" (58:40) is credited to Raj. Proposed: measure how often a `>>` falls well
+     inside one pyannote turn on the annotated episodes before any rule.
+     **Second Raj episode, 5H0IvIbBVx8 (Santo Ficili):** names right, Raj on one label this
+     time (N5 not exercised), SPEAKER_00 non-speech (23 s). Teaser again, 0:00-2:35 (14 of its
+     passages recur at 6:50-31:46), so T8 holds on 2 of 2 Raj episodes. `>>` inside one
+     pyannote turn (>1.5 s from both edges): 215 of 890 here, 126 of 336 on YRCwfsryyLg; many
+     are backchannels ("Mhm"), some are real missed changes (1:45-1:48 swaps who asks and who
+     answers), so `>>` alone is too noisy for a rule without an annotated reference. Also seen:
+     the subscribe plea and a sponsor read (2:36-3:45) are indexed as Raj's speech.
      Then, in order: voice check of short questions -> standing host-vs-LLM re-check ->
      crosstalk rule -> 2g roles -> Phase 3 agent. **Proposed:** an org link (quoted line + description) for unpunctuated
      captions.

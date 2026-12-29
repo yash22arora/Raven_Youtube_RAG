@@ -11,6 +11,8 @@ G4 hand-offs (only if no registry host is in the video): the voice that hands th
    most is the host when its share of all hand-offs is at least HOST_MIN_SHARE and at least
    HOST_MIN_RATIO times the runner-up's. Confidence = its share. Signal `handoffs`.
    A hand-off: a run answered by another voice for at least 10 s and twice as long (R4).
+G4b same person: another label carrying a host's (or co-host's) name gets that role. Signal
+   `same_person` (one person split into two labels by recording setup; naming Exp 5).
 G5 guest: every other speech voice, once the video has a host, with at least GUEST_MIN_SHARE of
    the speaking time (a clip or a sting below that stays unknown). Signal `not_host`.
 G6 unknown: everything else, including every voice of a video with no clear host. Unknown beats
@@ -115,6 +117,14 @@ def assign_roles(
         if host is not None:
             out[host] = Role("host", round(stats[host].handoff_share, 3), "handoffs")
             has_host = True
+    # G4b: a second label of the host's own person (split by recording setup) is the host too
+    leads = {
+        names[lab]: r for lab, r in out.items() if r.role in ("host", "co-host") and lab in names
+    }
+    for lab in labels:
+        if lab not in out and names.get(lab) in leads:
+            lead = leads[names[lab]]
+            out[lab] = Role(lead.role, name_confidence.get(lab), "same_person")
     for lab in labels:
         if lab in out:
             continue

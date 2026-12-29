@@ -292,3 +292,18 @@ def test_voices_already_named_dont_compete_for_a_link():
     got = propose_names(labels, profiles, "w/ Nikhil, Varun Mayya, Umang", "", [], model, "", links)
     assert got["SPEAKER_03"].name == N  # by voice
     assert got["SPEAKER_05"].linked  # the host's voice doesn't make it a tie
+
+
+def test_one_person_can_own_two_labels_when_each_matches_their_profile():
+    # N5: pyannote split Raj Shamani by recording setup (to camera vs to his guest)
+    profiles = build_profiles([("Raj Shamani", vec(1, 0, 0)), ("Bhavesh Jain", vec(0, 1, 0))])
+    labels = [
+        LabelInfo("SPEAKER_01", 77.0, vec(0.97, 0.1, 0.0), ["Hi, I'm Raj Shamani."]),
+        LabelInfo("SPEAKER_02", 686.0, vec(0.95, 0.0, 0.2), ["So what's a credit score?"]),
+        LabelInfo("SPEAKER_00", 2416.0, vec(0.4, 0.6, 0.6), ["It's a number lenders use."]),
+    ]
+    got = propose_names(labels, profiles, "", "", [], None)
+    assert {lab: p.name for lab, p in got.items()} == {
+        "SPEAKER_01": "Raj Shamani",
+        "SPEAKER_02": "Raj Shamani",
+    }  # SPEAKER_00 is close to nobody: left for the LLM

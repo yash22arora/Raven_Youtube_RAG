@@ -28,6 +28,7 @@ Re-planned 19 Dec 2026 around `docs/ideas/conversation_aware_RAG.md`: answers at
 | 6 | **Grounding + UI**: citation validator, abstention, reranker, answer cards (speaker, attribution state, "watch from 08:42") | demo-ready |
 | later | **Multimodal**: faces from video frames to confirm speaker names; charts and slides on screen | |
 | later | LLM topics for videos with no chapters (parked) | |
+| post-MVP | **Hindi / Hinglish videos** (Yash, 28 Dec 2026): build and evaluate everything on English videos first; multi-language support comes after the MVP. See "Post-MVP: Hindi / Hinglish" below | |
 
 ### Phase 2 plan: speaker diarization and attribution
 
@@ -44,6 +45,43 @@ Re-planned 19 Dec 2026 around `docs/ideas/conversation_aware_RAG.md`: answers at
 | 2g | **Roles per voice per video** | host / co-host / guest / role voice / unknown, with confidence and the deciding signal. Signals, strongest first: a `channel_hosts` registry (filled once per channel, matched by voice profile, the channel name only pre-fills it), recurrence (the voice in most of a channel's episodes is a host), behaviour (hand-offs, question rate, talk-time share), later the title ("X x Y", "ft. Y"). Below a margin the role stays `unknown`. One pipeline with per-format weights in config, not code forks per channel type. Metric: role accuracy. |
 | 2g status | **Roles v1 built 28 Dec** | G1-G6 in `raven.speakers.roles`: non-speech -> none, role names -> role_voice, `channel_hosts` registry -> host / co-host, else a clear hand-off leader -> host, other voices with >= 3% of the speech -> guest, everything else unknown. Stored on `video_speakers` (role, role_confidence, role_signal; migration 0008), refreshed with names / exchanges. 6 episodes: 36 right, 0 wrong, 2 unknown, by behaviour alone (questions Exp 10). Co-hosts only via the registry; recurrence deferred. |
 | 2h | **Faces** (later) | Match voices to the people on screen using video frames. |
+
+### Phase 3 plan: retrieval agent (drafted 28 Dec 2026, for Yash's review)
+
+**Done when** (from the phase table): "what did X say about Y" returns X's own words with
+timestamp links, and "what was he responding to" is answered via `get_exchange`. Measured, not
+eyeballed: every step below has a benchmark or a test before the next one builds on it.
+
+**Inputs we already have:** `turns_v2` chunks (diarized) and `pause_v1` (monologues) through
+`chunking.preferred`; chunk `speakers[]`, `topics[]`, `context`, `tsvector` and embeddings;
+`exchanges` keyed by time; voices with names, attribution and roles; 49 podcast + 31 monologue
+golden questions with reference answers; the embedding and LLM caches; `citations.py`.
+
+| Step | What | Measured by |
+|---|---|---|
+| 3a | **Retrieval legs, benchmarked separately** (`raven.retrieval`): BM25 on the `tsvector` ('simple'), dense on the stored vectors, dense on chapter title + context + text (`@topics`, Exp 6), and hybrid = reciprocal rank fusion (RRF, k = 60) of the legs. Each leg returns ranked chunk ids, so fusion and the benchmark treat them alike. Exact cosine in the benchmark, the HNSW index in production (checked to return the same top-k). | `bench chunkers` grows a `--retriever` option: hit@5, MRR, coverage@800, bootstrap CIs, on both golden sets. Targets from Exp 5-6: Banga's one-line fact (BM25), the IT-services answer (`@topics`). |
+| 3b | **Reranker** over the fused top 50: reads chapter title + speaker + text. Two candidates: an LLM listwise reranker (gpt-4.1-mini, cached; no install, costs per query) or a local multilingual cross-encoder (e.g. bge-reranker-v2-m3; free, Hinglish-aware, needs the Mac or a GPU-less CPU budget). Decided by the benchmark plus cost and latency per query. | same metrics; cost and p50 / p95 latency per query |
+| 3c | **Search tool with filters**: `search(query, speaker?, role?, topic?, channel?, date_from?, date_to?, k)`. A speaker filter keeps chunks where that person holds most of the chunk's speech (not merely appears), so "what did X say" doesn't return X's interviewer. Role filter (host / guest) from 2g; only `verified` or `probable` names ever match. Each hit carries video, start / end, a `youtube_timestamp_url`, speakers with their attribution state, topics and the exact text. | unit tests (filters, URL, attribution state); speaker questions' purity in the benchmark |
+| 3d | **Conversation tools, all time-anchored**: `get_exchange(video, t)` (the exchange around t: question, asker, answer span and text), `get_context(video, start, end, pad)` (the surrounding talk, speaker-tagged), `get_turns(video, speaker, start?, end?)`. They read transcripts, turns and exchanges, never chunk ids, so they survive re-chunking. | integration tests on the annotated episodes (the Ranbir and Badshah reversed-role questions must come back with the right asker) |
+| 3e | **Agent (LangGraph)**: plan (pick filters from the question: "what did X say" -> speaker filter; "what was he responding to" -> `get_exchange`) -> tool calls (max ~6) -> grounded answer with a citation on every claim -> validate -> answer or abstain. The validator checks that every citation points at retrieved evidence and that every quote's words sit in the cited speaker's own turn (attribution principle 1; leading questions per principle 3). Model configurable, gpt-4.1-mini by default. | 3f |
+| 3f | **Answer evaluation**: per golden question, an LLM judge scores correctness against the reference answer and faithfulness to the cited evidence (judge prompt frozen, judged on a sample by Yash first); citation precision (the cited span overlaps the gold range); attribution accuracy (quotes credited to the gold speaker); abstention on ~10 unanswerable questions (to be written). Cost, tokens and latency per question. | `bench answers`, logged as `docs/experiments/agent.md` |
+| 3g | **Interfaces**: `raven ask "..."` (CLI), `POST /ask` on the existing FastAPI app, and a minimal UI: question box, answer with cards (speaker, attribution badge, "watch from 08:42" link), and the speaker-check modal from "UI notes" (a 5-10 s clip, "who is this?", saved through `set_speaker_names`). | API tests; the modal's save path is the tested `set-name` path |
+| 3h | **Traces**: every run writes its plan, tool calls, evidence ids, tokens, cost and latency (JSON lines first; OpenTelemetry spans if it earns its keep). Needed to debug the agent and for 3f's cost numbers. | a trace per `bench answers` question |
+
+**Order and gates:** 3a -> 3b (retrieval quality is fixed before an agent sits on it) -> 3c / 3d
+(tools with tests) -> 3e -> 3f (the loop: change, re-run `bench answers`, log) -> 3g, 3h alongside.
+Each step lands with its experiment log entry and docs, like Phase 2.
+
+**Open decisions for Yash:**
+1. **Who writes the agent core.** "Workflow per phase" says Yash implements `TODO(yash)` parts;
+   Phase 2 drifted to Claude writing everything. Phase 3's agent graph (3e) and the RRF fusion
+   (3a) are the most interview-relevant code in the project: proposed `TODO(yash)` for those two,
+   Claude for plumbing, tools, tests and evals.
+2. **Reranker:** LLM vs local cross-encoder; proposed: benchmark both in 3b, then decide.
+3. **UI stack:** FastAPI + server-rendered HTML (htmx) is the smallest thing that works with the
+   existing API; a React app only if the UI grows past a few screens.
+4. **Answer model and budget:** gpt-4.1-mini by default; a per-question cost ceiling for `bench
+   answers` (say $0.01) so the eval loop stays cheap.
 
 ## Workflow per phase
 
@@ -134,6 +172,18 @@ Source: `docs/ideas/conversation_aware_RAG.md`. The aim is answers attributed to
 | Conversation-aware chunks (question + answer, claim + counterclaim) | Pause chunker keeps exchanges whole better than the others | Needs speaker turns; a turn-aware chunker becomes a new entry in the chunking benchmark |
 | Claims, stances, agreement | Phase 4 (`chunk_claims` table exists) | Extend claims with speaker + relation (agrees / challenges) |
 | Opinion over time, cross-episode | `published_at` on every chunk | Per-speaker claim timeline once claims carry speakers |
+
+## Post-MVP: Hindi / Hinglish (bookmarked 28 Dec 2026)
+
+Decided by Yash: the MVP is English-first; Hindi and Hinglish ingestion is post-MVP. Until then,
+new benchmark and annotation episodes are English. What it will need, from what we already know:
+the Devanagari caption question below, Hinglish question openers (already in the 2f text rules),
+a multilingual reranker (3b), and naming / question-labeler re-checks on Hindi episodes.
+
+Bookmarked episodes for when it starts:
+- https://www.youtube.com/watch?v=w-9tTQZm1Zk : mostly English, a few Hindi sentences (a gentle
+  first test).
+- Yash has more that are mostly Hindi; add them here when the work starts.
 
 ## Open questions for Phase 1
 

@@ -848,6 +848,10 @@ def speakers_set_name(
     names: Annotated[
         list[str], typer.Argument(help='LABEL=NAME pairs, e.g. SPEAKER_04="Tanmay Bhat"')
     ],
+    same_person: Annotated[
+        bool,
+        typer.Option(help="Allow one name on two labels: pyannote split one person in two"),
+    ] = False,
 ) -> None:
     """Name voices by hand after listening: `verified`, so they feed voice profiles. Rebuilds the
     video's chunk speakers, exchanges and turns_v2 chunks."""
@@ -863,7 +867,7 @@ def speakers_set_name(
         pairs[label.strip()] = name.strip()
     with open_session() as session:
         try:
-            named = set_speaker_names(session, video, pairs)
+            named = set_speaker_names(session, video, pairs, same_person=same_person)
         except NamingError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from exc

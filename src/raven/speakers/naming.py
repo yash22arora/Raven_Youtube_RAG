@@ -191,10 +191,13 @@ def propose_names(
         m = voice_match(x.embedding, profiles)
         if m is not None:
             voiced.append((m[1], x.label, m[0]))
-    for conf, label, name in sorted(voiced, reverse=True):  # N3 for voices too
-        if name not in taken:
-            out[label] = Proposal(name, "voice", conf)
-            taken.add(name)
+    # N5: a voice match may name several labels as one person. pyannote can split one person
+    # by recording setup (Raj Shamani talking to camera vs to his guest: two labels, naming
+    # Exp 5). Each label must clear N1 against the profile on its own; a within-video
+    # similarity between labels is not enough (two different panelists reach 0.62).
+    for conf, label, name in sorted(voiced, reverse=True):
+        out[label] = Proposal(name, "voice", conf)
+        taken.add(name)
 
     rest = [x for x in labels if x.label not in out]
     if not rest or model is None:

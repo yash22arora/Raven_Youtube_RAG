@@ -1451,3 +1451,21 @@ def test_cli_hosts_adds_lists_and_removes(db_session, tmp_path, monkeypatch):
     assert roles.exit_code == 0 and "voices=" in roles.output
     bad = run(cli.app, ["speakers", "hosts", "--channel", "nope", "--add", "X"])
     assert bad.exit_code == 1
+
+
+def test_set_name_same_person_puts_one_name_on_two_labels(db_session, tmp_path):
+    from raven.speakers.pipeline import NamingError, set_speaker_names
+
+    video = _talk_video(db_session, tmp_path)
+    both = {"SPEAKER_00": "Raj Shamani", "SPEAKER_01": "Raj Shamani"}
+    with pytest.raises(NamingError, match="same_person"):
+        set_speaker_names(db_session, video.youtube_video_id, both)
+
+    set_speaker_names(db_session, video.youtube_video_id, both, same_person=True)
+    db_session.expire_all()
+    rows = speaker_rows(db_session, video)
+    assert {r.person.name for r in rows.values()} == {"Raj Shamani"}
+    raj = db_session.scalar(select(Person).where(Person.name == "Raj Shamani"))
+    assert raj.voice_samples == sum(r.embedding is not None for r in rows.values())
+    # named turns merge the two labels into one speaker
+    assert {t.label for t in named_turns(db_session, video)} == {"Raj Shamani"}

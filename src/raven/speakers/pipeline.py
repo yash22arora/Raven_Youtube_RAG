@@ -684,11 +684,14 @@ def set_speaker_names(
     youtube_video_id: str,
     names: dict[str, str],
     merge_gap: float = MERGE_GAP_SECONDS,
+    same_person: bool = False,
 ) -> list[NamedLabel]:
     """Name voices by hand (someone listened): label -> person, `verified`, method `manual`,
     confidence 1.0. Overwrites whatever the label had. Refuses a name already on another
-    label of the video, so one person stays one label. Voice profiles of everyone touched are
-    rebuilt (V1: verified names feed them), then the chunk speakers, exchanges and turns_v2."""
+    label of the video, or given twice, unless `same_person`: pyannote can split one person
+    into two labels (talking to camera vs to a guest), and both are then that person. Voice
+    profiles of everyone touched are rebuilt (V1: verified names feed them), then the chunk
+    speakers, exchanges and turns_v2."""
     video = session.scalar(select(Video).where(Video.youtube_video_id == youtube_video_id))
     if video is None:
         raise NamingError(f"video {youtube_video_id!r} is not in the database")
@@ -704,11 +707,11 @@ def set_speaker_names(
     wanted = [n.strip() for n in names.values()]
     if any(not n for n in wanted):
         raise NamingError("empty name")
-    if len(set(wanted)) < len(wanted):
-        raise NamingError("one name given to two labels")
+    if len(set(wanted)) < len(wanted) and not same_person:
+        raise NamingError("one name given to two labels (use same_person if it's one person)")
     for label, row in rows.items():
         other = label not in names and row.person is not None and row.attribution != "unknown"
-        if other and row.person.name in wanted and not is_role(row.person.name):
+        if other and row.person.name in wanted and not is_role(row.person.name) and not same_person:
             raise NamingError(f"{row.person.name!r} is already on {label} in {youtube_video_id}")
     touched: dict[int, Person] = {}
     named: list[NamedLabel] = []
@@ -814,7 +817,7 @@ def auto_name_videos(
         chapters = [c.get("title", "") for c in (video.chapters or [])]
         proposals = propose_names(
             labels,
-            {n: v for n, v in profiles.items() if n not in taken},
+            profiles,  # N5: a voice may match a person already named in this video
             video.title or "",
             video.description or "",
             chapters,
@@ -824,8 +827,8 @@ def auto_name_videos(
         )
         by_label = {r.label: r for r in unknown}
         for label, p in sorted(proposals.items()):
-            if p.name in taken and not is_role(p.name):
-                continue
+            if p.name in taken and p.method != "voice" and not is_role(p.name):
+                continue  # an LLM name already on another voice; a voice match may repeat (N5)
             report.named.append(
                 AutoNamed(video.youtube_video_id, label, p.name, p.method, p.confidence, p.linked)
             )

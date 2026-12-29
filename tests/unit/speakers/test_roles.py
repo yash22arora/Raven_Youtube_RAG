@@ -49,3 +49,12 @@ def test_the_registry_wins_and_names_co_hosts():
 def test_no_clear_host_means_nobody_is_a_guest_either():
     got = assign_roles(["A", "B"], stats(A=(0.5, 0.5), B=(0.5, 0.5)), {}, {}, {})
     assert {r.role for r in got.values()} == {"unknown"}
+
+
+def test_a_second_label_of_the_host_is_the_host_too():
+    st = stats(A=(0.02, 0.0), B=(0.2, 0.8), C=(0.78, 0.2))  # A: Raj to camera, B: Raj to guest
+    names = {"A": "Raj Shamani", "B": "Raj Shamani", "C": "Bhavesh Jain"}
+    got = assign_roles(["A", "B", "C"], st, names, {"A": 1.0, "B": 1.0, "C": 1.0}, {})
+    assert got["B"] == Role("host", 0.8, "handoffs")
+    assert got["A"] == Role("host", 1.0, "same_person")  # 2% of the speech, still the host
+    assert got["C"].role == "guest"
