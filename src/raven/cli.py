@@ -1205,5 +1205,221 @@ def bench_chunkers(
     typer.echo(f"embeddings: {embed.hits} from cache, {embed.misses} new (paid)")
 
 
+@app.command("ask")
+def ask(
+    question: Annotated[str, typer.Argument(help="Your question")],
+    video: Annotated[
+        list[str] | None, typer.Option(help="Only these video ids (repeatable)")
+    ] = None,
+    speaker: Annotated[str | None, typer.Option(help="Only what this person said")] = None,
+    validation: Annotated[
+        str | None, typer.Option(help="off | on | auto (default: config answer_validation)")
+    ] = None,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print the full AskResponse JSON")
+    ] = False,
+) -> None:
+    """Answer a question from the ingested videos, with cited moments (costs ~$0.002)."""
+    from raven.answers.factory import build_agent
+
+    with open_session() as session:
+        agent, embed, model = build_agent(session, validation=validation)
+        response = agent.ask(question, video_ids=video or None, speaker=speaker)
+        session.commit()
+    if as_json:
+        typer.echo(response.model_dump_json(indent=2))
+        return
+    typer.echo(response.answer)
+    if response.citations:
+        typer.echo("")
+    for c in response.citations:
+        who = f"{c.speaker.name} ({c.speaker.attribution})" if c.speaker else "unknown speaker"
+        typer.echo(f"[{c.id}] {who} {c.timestamp_label} {c.url}")
+        typer.echo(f"    {c.video_title} ({c.channel})")
+        if c.quote:
+            typer.echo(f'    "{c.quote}"')
+    u = response.usage
+    typer.echo(
+        f"\nvalidation: {response.validation.status} | {u.model} {u.input_tokens}+"
+        f"{u.output_tokens} tokens, ${u.cost_usd:.4f}, {u.latency_ms} ms "
+        f"(cache: {model.hits} hit, {model.misses} paid)",
+        err=True,
+    )
+
+
+@bench_app.command("answers")
+def bench_answers(
+    validate: Annotated[
+        str, typer.Option("--validate", help="off | on | auto: the citation validator")
+    ] = "off",
+    questions: Annotated[
+        list[Path] | None,
+        typer.Option(help="Golden questions (JSONL, repeatable; default: podcast + chunking)"),
+    ] = None,
+    unanswerable: Annotated[Path, typer.Option(help="Questions with no answer")] = Path(
+        "bench/unanswerable_questions.jsonl"
+    ),
+    limit: Annotated[
+        int | None, typer.Option(help="Only the first N questions of each set")
+    ] = None,
+    judge: Annotated[bool, typer.Option(help="Run the LLM judge (extra cost)")] = True,
+    max_cost: Annotated[float, typer.Option(help="Stop when this many USD are spent")] = 1.0,
+    label: Annotated[str, typer.Option(help="Report tag, e.g. the experiment name")] = "answers",
+    out: Annotated[Path, typer.Option(help="Where to write the reports")] = Path("bench/results"),
+) -> None:
+    """Ask the agent every golden question and score the answers (costs OpenAI credits)."""
+    from datetime import datetime
+
+    from raven.answers.factory import build_agent
+    from raven.answers.prompts import PROMPT_VERSION
+    from raven.bench.answers import (
+        load_unanswerable,
+        render_markdown,
+        run_answers_benchmark,
+        write_report,
+    )
+    from raven.bench.questions import QuestionFileError, load_questions
+    from raven.config import get_settings
+    from raven.llm import DBCachedJSON, OpenAIJSON
+    from raven.retrieval import tools
+
+    paths = questions or [
+        Path("bench/podcast_questions.jsonl"),
+        Path("bench/chunking_questions.jsonl"),
+    ]
+    sets: dict = {}
+    try:
+        for p in paths:
+            loaded = load_questions(p)
+            sets[p.stem.removesuffix("_questions")] = loaded[:limit] if limit else loaded
+        una = load_unanswerable(unanswerable)
+        sets["unanswerable"] = una[:limit] if limit else una
+    except (OSError, QuestionFileError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    settings = get_settings()
+    with open_session() as session:
+        agent, embed, model = build_agent(session, validation=validate)
+        judge_model = DBCachedJSON(OpenAIJSON("gpt-4.1-mini"), session) if judge else None
+        contexts: dict = {}
+
+        def caption_text(video_id: str, start: float, end: float) -> str:
+            if video_id not in contexts:
+                contexts[video_id] = tools.load_context(session, video_id)
+            ctx = contexts[video_id]
+            if ctx is None:
+                return ""
+            return " ".join(s.text for s in ctx.segments if s.end > start - 2 and s.start < end + 2)
+
+        def ask(question: str):
+            response = agent.ask(question)
+            session.commit()
+            return response
+
+        def progress(i: int, total: int, row) -> None:
+            typer.echo(f"{i}/{total} {row.id}: {row.status}, ${row.cost_usd:.4f}", err=True)
+
+        result = run_answers_benchmark(
+            ask,
+            sets,
+            caption_text,
+            judge_model,
+            judge_usage=(lambda: judge_model.usage) if judge_model else None,
+            max_cost_usd=max_cost,
+            config={
+                "validation": validate,
+                "prompt_version": PROMPT_VERSION,
+                "answer_model": settings.answer_model,
+                "retrieval_method": settings.retrieval_method,
+                "timestamp": datetime.now().isoformat(timespec="seconds"),
+            },
+            progress=progress,
+        )
+        session.commit()
+    path = write_report(result, out, label)
+    typer.echo(render_markdown(result))
+    typer.echo(f"report: {path}")
+    typer.echo(
+        f"cost: agent ${result.agent_cost_usd:.4f} + judge ${result.judge_cost_usd:.4f} = "
+        f"${result.total_cost_usd:.4f}"
+    )
+
+
+@bench_app.command("retrieval")
+def bench_retrieval(
+    questions: Annotated[
+        list[Path] | None,
+        typer.Option(help="Golden questions (JSONL, repeatable; default: podcast + chunking)"),
+    ] = None,
+    method: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="dense, bm25, rrf, wrrf:<w_bm25>, split:<n>; add +dedupe for teaser dedupe "
+            "(repeatable; default: the full grid, each with and without +dedupe)"
+        ),
+    ] = None,
+    k: Annotated[int, typer.Option(help="Top-k scored per question")] = 5,
+    budget: Annotated[int, typer.Option(help="Token budget for coverage@budget")] = 800,
+    threshold: Annotated[float, typer.Option(help="Teaser dedupe threshold")] = 0.2,
+    words: Annotated[int, typer.Option(help="Words per candidate shown to the reranker")] = 120,
+    label: Annotated[str, typer.Option(help="Report tag")] = "retrieval",
+    out: Annotated[Path, typer.Option(help="Where to write the reports")] = Path("bench/results"),
+) -> None:
+    """Compare retrieval methods across all videos. Embeds only the questions (~free); a
+    `+rerank` method calls gpt-4.1-mini once per question (about $0.002, cached)."""
+    from raven.bench.questions import QuestionFileError, load_questions
+    from raven.bench.retrieval import (
+        DEFAULT_METHODS,
+        render_markdown,
+        run_retrieval_benchmark,
+        write_report,
+    )
+    from raven.embeddings import CachedEmbedder, OpenAIEmbedder, PostgresEmbeddingStore
+    from raven.retrieval.search import MethodError, parse_method
+
+    paths = questions or [
+        Path("bench/podcast_questions.jsonl"),
+        Path("bench/chunking_questions.jsonl"),
+    ]
+    sets = {}
+    try:
+        for p in paths:
+            sets[p.stem.removesuffix("_questions")] = load_questions(p)
+        methods = method or [m for base in DEFAULT_METHODS for m in (base, f"{base}+dedupe")]
+        for m in methods:
+            parse_method(m)
+    except (OSError, QuestionFileError, MethodError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    with open_session() as session:
+        from raven.llm import DBCachedJSON, OpenAIJSON
+        from raven.retrieval.rerank import LLMReranker
+
+        embed = CachedEmbedder(OpenAIEmbedder(), PostgresEmbeddingStore(session))
+        reranker = None
+        if any(parse_method(m).rerank for m in methods):
+            reranker = LLMReranker(DBCachedJSON(OpenAIJSON("gpt-4.1-mini"), session), words)
+        result = run_retrieval_benchmark(
+            session, sets, methods, embed, k=k, token_budget=budget, dedupe_threshold=threshold,
+            reranker=reranker,
+        )  # fmt: skip
+        if reranker is not None:
+            lat = sorted(reranker.seconds)
+            result.config["rerank"] = {
+                "words": words,
+                "calls": reranker.calls,
+                "paid_cost_usd": round(reranker.cost_usd, 5),
+                "paid_cost_per_call_usd": round(reranker.cost_usd / max(1, len(lat)), 5),
+                "uncached_calls": len(lat),
+                "latency_p50_s": round(lat[len(lat) // 2], 2) if lat else None,
+                "latency_p95_s": round(lat[int(len(lat) * 0.95)], 2) if lat else None,
+            }
+        session.commit()
+    path = write_report(result, out, label)
+    typer.echo(render_markdown(result).split("## Questions that flip")[0])
+    typer.echo(f"report: {path}")
+    typer.echo(f"embeddings: {embed.hits} from cache, {embed.misses} new (paid)")
+
+
 if __name__ == "__main__":
     app()
