@@ -6,7 +6,145 @@
 **Keep this file current.** Update it at the end of every working session and whenever a step
 is finished, added or re-ordered (see `CLAUDE.md`). Newest state first; delete what's done.
 
-_Last updated: 29 Dec 2026._
+_Last updated: 30 Dec 2026 (overnight run by agent A)._
+
+## 30 Dec evening: speaker filter fixed (Claude, with Yash's runs)
+
+"What are Nikhil Kamath's views on marriage?" abstained: `search(speaker=...)` filtered the top
+50 of everyone's chunks after the reranker, with a "more than half" rule. Now both legs search
+the person's tagged chunks first, keep >= 30% or >= 15 s, then rerank (retrieval Exp 3).
+`bench answers` (agent Exp 4): citation hit 0.925, false abstentions 4, correctness 0.925,
+attribution 39 / 40 (the miss is a V3 / V4 case for the validator). Debug aid:
+`scripts/trace_ask.py`. Still uncommitted, with the overnight work.
+
+## Morning handoff (30 Dec)
+
+Agent A (backend) ran unattended overnight on `milestones/phase-3-retrieval-agent`. **Nothing is
+committed** (everything is in the working tree). Checks at the end: `pytest -m "not todo_yash"`
+644 passed, 1 skipped; `ruff check` and `ruff format --check` clean; `pytest -m todo_yash` 29
+failed as intended (your validator tests, `NotImplementedError`). Baseline at the start was
+575 passed.
+
+### What is done, step by step
+
+| Step | Result |
+|---|---|
+| 1 API contract | `docs/api.md` ("API CONTRACT READY 00:38"), `src/raven/api/{schemas,fake,deps,main}.py`, JSON examples in `docs/api-examples/`. `/ask`, `/ask/stream` (SSE), `/videos`, `/videos/{id}`, CORS for :5173, fake agent via `RAVEN_FAKE_AGENT=1`. Contract tests validate the examples against the pydantic models. |
+| 2 Retrieval legs (3a) | `raven.retrieval` (BM25 + dense legs, RRF, weighted RRF, fixed split, teaser dedupe), `raven bench retrieval`. **Exp 1** (`docs/experiments/retrieval.md`): dense hit@5 0.887 / MRR 0.749; BM25 alone 0.512 / 0.380; RRF 0.825 / 0.663; wrrf:0.3 0.850 / 0.744; split:1 0.900 / 0.538. Nothing beats dense with a CI clear of zero. Dedupe at threshold 0.2 (Raj teaser 3 of 3 chunks, zero false positives) lifts MRR +0.008 [0.000, +0.023]. |
+| 3 Reranker (3b) | `retrieval/rerank.py` (gpt-4.1-mini listwise, top 30). **Exp 2**: MRR 0.749 -> 0.850 (+0.100 [+0.025, +0.178]), hit@5 0.887 -> 0.900, $0.00167 a query at 90 words (0.874 / $0.00204 at 120 words: over the cost limit). Podcasts gain, 3 monologue questions lose their hit. Adopted: `retrieval_method = dense+dedupe+rerank`. |
+| 4 Tools (3d) | `retrieval/tools.py`: `search(speaker=)`, `get_exchange`, `get_context`, `get_turns`; integration tests on a fixture cut from `YRCwfsryyLg` (asker Raj, answer Bhavesh; an unnamed voice never gets a name). |
+| 5 Validator scaffold | `answers/validate.py` (dataclasses, `validate()` raises `NotImplementedError  # TODO(yash)`), `answers/evidence.py` (the plumbing), 29 `todo_yash` tests (`tests/unit/answers/`), `docs/guides/phase-3.md`. Marker registered in `pyproject.toml`. |
+| 6 Agent (3e) | `answers/agent.py` (LangGraph 1.3.6: plan, act <= 6 tool calls, draft, validate, repair once, abstain), prompts `answer_v2`, `answers/factory.py`, `raven ask`. Cost guard $0.01. 17 unit tests with a fake model and fake tools. |
+| 7 `bench answers` (3f) | `raven bench answers`, 10 unanswerable questions, LLM judge `judge_v1`. **Exp 1-3** (`docs/experiments/agent.md`): Exp 3 (validation off): citation hit **0.863** (bar 0.85), attribution **1.000** (39 quotes), abstention on unanswerable **1.000** (bar 0.8), quotes verbatim 0.731 (the validator's job), false abstentions 6 of 80, judge correctness 0.869 / faithfulness 0.919, about $0.003 a question. |
+| 8 Interfaces (3g) | The API now runs the real agent (`AgentAnswerer`); the fake stays for tests and `RAVEN_FAKE_AGENT=1`. SSE order tested, error event tested. Checked by hand against a running uvicorn (cached question). |
+
+### Not done / not finished, and why
+
+- **The validator body** (by design). The agent runs with `answer_validation = auto`: `skipped`
+  until you write it.
+- **`bench answers --validate on`** and the repair path with the real validator: needs the
+  validator. The repair loop is tested with a fake `validate`.
+- Quotes verbatim 0.73: not tuned further on purpose (I stopped after 3 runs once the other bars
+  were met; see Exp 3).
+- 3c's full filters (role, topic, channel, date) and 3h traces: after the MVP, as planned.
+- The speaker-check UI modal needs a write path (`set_speaker_names` endpoint): not in the
+  contract; agent B can only mock it.
+- `skills/raven-retrieval` is new; `raven-chunk-benchmark` points to it. I did not add a
+  `scripts/` wrapper for it (the commands are one-liners in `SKILL.md`).
+
+### Surprises
+
+- **The stored exchanges are host-labeled, so guest-asks-host questions are invisible.** In
+  `5WOTYJKKits` all 42 stored exchanges have asker Nikhil Kamath, including the Ranbir / Badshah
+  questions (534-590 s, 1883-1938 s) where the guest asks Nikhil. `get_exchange` returns what is
+  stored, so those come back with the wrong asker (the tool test uses a synthetic stored row).
+  This is the standing LLM-labeler re-check (CLAUDE.md); `speakers exchanges --labeler llm` is the
+  fix and costs about $0.04 an episode (cached). I did not touch the stored exchanges.
+- **994 preferred chunks had no embedding** (858 turns_v2, 136 pause_v1); `bench retrieval`
+  embeds missing ones (about 340 new texts, under a cent). Without it the podcast numbers read 0.
+- **The real diarization labels Raj's leading question as Bhavesh** ("So it doesn't affect my
+  credit score at all, right?" at 914-917 s under pyannote). `raven ask` on the CIBIL question
+  quoted a passage crossing that line and credited all of it to Bhavesh: V4 and V6 would both
+  catch it. The test fixture uses the human reference turns.
+- Quotes in the agent's answers are often not word for word: 31% of 143 quotes in Exp 3 (13 glue
+  pieces with "...", 19 come from outside the cited seconds).
+- The reranker is the biggest retrieval gain (+0.10 MRR); BM25 as I built it (OR of non-stopwords)
+  adds noise on paraphrased questions.
+- I started one `bench answers` run twice by mistake (a background launch that looked dead);
+  the two raced on `llm_cache` and one failed with a duplicate key. Harmless; the surviving run is
+  Exp 1. Also: a run cut off by a timeout (Exp 3's first pass) lost its cost record.
+
+### Yash's next steps (exactly)
+
+1. Implement `validate()` in `src/raven/answers/validate.py` (guide: `docs/guides/phase-3.md`).
+2. `uv run pytest -m todo_yash -q` until green.
+3. `uv run raven bench answers --validate on --label agent_exp4_on` and compare with Exp 3 (the
+   `off` baseline); log it as the next entry in `docs/experiments/agent.md` (ask Claude to log).
+4. Try `uv run raven ask "..."` and `uvicorn raven.api.main:app --reload --port 8000`
+   (`RAVEN_FAKE_AGENT=1` for no OpenAI); spot-check `bench/results/judge_sample.md`.
+
+### Decisions for Yash
+
+- **Review `bench/unanswerable_questions.jsonl`** (10 questions: Dogecoin, Ethereum, NPS, SEBI,
+  Ratan Tata, gold ETFs, ELSS / 80C, Byju's, US student loans, Disney). I checked each key term
+  has 0 chunk matches and that `search` returns unrelated passages, but they are mine. Exp 3
+  abstained on all 10.
+- **Reranker at 90 words** (cost limit) rather than 120 (better, $0.00204): `rerank_words`.
+  Monologue hit@5 dropped 1.000 -> 0.903 with it. `RETRIEVAL_METHOD=dense+dedupe` switches it off.
+- **Teaser threshold 0.2** (`dedupe_threshold`); it only ever fires in the first minutes of an
+  episode in this corpus.
+- **Evidence padding 15 s** around each hit (`evidence_pad_seconds`), and the agent reads the top 4
+  hits; both from Exp 2.
+- **`answer_validation = auto`** is the default so everything runs before the validator exists. Set
+  `on` once it does.
+- The `/ask/stream` sends the answer as one `answer` event (no token streaming), as the contract
+  says, so the UI shows a stage indicator, then the answer.
+- Exchanges for guest-asks-host: see Surprises; re-run the labeler check when you want it.
+
+### OpenAI spend tonight
+
+About **$1.12** of the $5.00 cap (an estimate from the per-run costs; table in
+`docs/experiments/agent.md`): reranker experiments $0.46, answer benchmarks $0.64, small stuff
+$0.02. No YouTube calls, no ingest, no audio.
+
+### Proposed commit groups (in order; author Yash; nothing was committed)
+
+Do not commit `bench/results/`, `data/`, `docs/ideas/`, `web/` (agent B) or `.claude/`.
+
+1. **API contract + fake agent + SSE:** `src/raven/api/{schemas,fake,deps,main}.py`,
+   `docs/api.md`, `docs/api-examples/*`, `tests/unit/api/*`, `tests/integration/test_api.py`,
+   `pyproject.toml`, `uv.lock` (sse-starlette, langgraph, `todo_yash` marker).
+   "Add the Phase 3 API contract, SSE stream and a fake agent"
+2. **Retrieval legs, fusion, dedupe, `bench retrieval`:** `src/raven/retrieval/{__init__,types,legs,fusion,dedupe,search}.py`,
+   `src/raven/bench/{retrieval,stats}.py`, `src/raven/config.py`, `src/raven/cli.py` (all CLI
+   changes: `ask` and `bench answers` import their modules lazily, so this commit stays importable),
+   `tests/unit/retrieval/{__init__,test_fusion,test_dedupe,test_legs}.py`,
+   `tests/integration/test_retrieval_legs.py`. "Add BM25 and dense retrieval legs, RRF fusion and teaser dedupe"
+3. **Reranker + retrieval experiments:** `src/raven/retrieval/rerank.py`,
+   `tests/unit/retrieval/test_rerank.py`, `docs/experiments/retrieval.md` (Exp 1 and 2).
+   "Add the LLM reranker; log retrieval experiments 1 and 2"
+4. **Conversation tools:** `src/raven/retrieval/tools.py`, `tests/integration/test_retrieval_tools.py`,
+   `tests/factories.py`, `tests/fixtures/answers/yrc_cibil.json`. "Add search, get_exchange, get_context and get_turns tools"
+5. **Validator scaffold + guide (TODO(yash)):** `src/raven/answers/{__init__,validate,evidence}.py`,
+   `tests/unit/answers/{__init__,conftest,test_validate,test_evidence}.py`, `docs/guides/phase-3.md`.
+   "Scaffold the citation validator and its tests for Yash"
+6. **Agent + `raven ask`:** `src/raven/answers/{agent,prompts,factory}.py`, `tests/unit/answers/test_agent.py`.
+   "Add the LangGraph answering agent"
+7. **`bench answers` + experiments:** `src/raven/bench/answers.py`, `tests/unit/bench/test_answers.py`,
+   `bench/unanswerable_questions.jsonl`, `docs/experiments/agent.md`. "Add bench answers; log agent experiments 1-3"
+8. **Docs and skills:** `docs/ARCHITECTURE.md`, `docs/PLAN.md`, `docs/NEXT.md`, `CLAUDE.md`,
+   `skills/README.md`, `skills/raven-retrieval/`, `skills/raven-chunk-benchmark/SKILL.md`.
+   "Document Phase 3: architecture, plan, skills, handoff"
+
+Each commit passes `pytest -m "not todo_yash"` in this order, except that commit 1's `deps.py`
+imports the agent factory lazily (only when `/ask` runs without the fake flag).
+
+## 30 Dec 2026: Phase 3 started (branch `milestones/phase-3-retrieval-agent`)
+
+PR #2 merged Phase 2. Overnight plans for two Claude Code agents: `docs/plans/phase-3-overnight.md`
+(agent A, backend: API contract, retrieval, reranker, tools, validator scaffold, agent, bench
+answers, SSE) and `docs/plans/phase-3-frontend.md` (agent B, React UI in `web/`). The citation
+validator's body is Yash's (`TODO(yash)`).
 
 ## 29 Dec 2026: Phase 2 closed for the MVP
 

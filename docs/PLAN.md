@@ -89,13 +89,28 @@ is better. **Proposed MVP scope (Claude, 29 Dec):** 3a, 3b, 3d, 3e with the vali
 + minimal UI); 3c filters and 3h traces after the MVP; summaries and suggested questions (the
 teaser `spans` are the editor's own picks) right after.
 
-**Still open:**
-1. **Who writes the agent core.** "Workflow per phase" says Yash implements `TODO(yash)` parts;
-   Phase 2 drifted to Claude writing everything. Phase 3's agent graph (3e) and the RRF fusion
-   (3a) are the most interview-relevant code in the project: proposed `TODO(yash)` for those two,
-   Claude for plumbing, tools, tests and evals.
-2. **UI stack:** FastAPI + server-rendered HTML (htmx) is the smallest thing that works with the
-   existing API; a React app only if the UI grows past a few screens.
+**Decided (Yash, 29 Dec 2026), replacing "Still open":**
+1. **Reranker = OpenAI only** (gpt-4.1-mini listwise, no cross-encoder).
+2. **Fusion code by Claude**, compared by experiment (RRF vs weighted RRF vs fixed split).
+3. **The citation validator is Yash's** (`TODO(yash)`, written from failing tests; guide in
+   `docs/guides/phase-3.md`); the agent graph, `bench answers` and the API call it and run with
+   validation `off` / `auto` until he implements it.
+4. **API = FastAPI; UI = React** (`web/`, built by a second agent against `docs/api.md`).
+5. **Budget ~$0.01 a question**, lower is better.
+6. **MVP scope:** 3a, 3b, 3d, 3e (with the validator hook), 3f, 3g; a minimal `speaker` filter in
+   `search` is in; 3c's full filters and 3h traces come after the MVP.
+
+**Built overnight 29-30 Dec (Claude, unattended; Yash reviews):**
+
+| Step | Status |
+|---|---|
+| 3a | Built: `raven.retrieval` (BM25 + dense legs, RRF / weighted RRF / fixed split, teaser dedupe), `bench retrieval`. Exp 1: nothing beats `dense` with a CI clear of zero; production is `dense+dedupe` (`retrieval_method`). `docs/experiments/retrieval.md`. |
+| 3b | Built: `retrieval.rerank` (gpt-4.1-mini listwise over the top 30, cached). Exp 2: MRR +0.10 over dense (CI clear of zero), $0.00167 a query at 90 words; adopted (`dense+dedupe+rerank`); monologue hit@5 dipped 1.000 -> 0.903. |
+| 3d | Built: `search(speaker=)`, `get_exchange`, `get_context`, `get_turns` in `raven.retrieval.tools`, integration-tested on a fixture cut from `YRCwfsryyLg`. |
+| 3e | Built: LangGraph agent `raven.answers.agent` (plan, act, draft, validate, repair once, abstain), prompts `answer_v1`, cost guard $0.01. Validator body is `TODO(yash)`. |
+| 3f | Built: `bench answers` (citation hit / precision, attribution, quote verbatim, abstention, LLM judge, cost, latency) + 10 unanswerable questions. Results: `docs/experiments/agent.md`. |
+| 3g | Built: `raven ask`, `POST /ask`, `GET /ask/stream` (SSE), `/videos`; contract in `docs/api.md`. UI: `web/` (agent B). |
+| 3c / 3h | After the MVP. |
 
 ## Workflow per phase
 

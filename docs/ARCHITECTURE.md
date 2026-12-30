@@ -85,18 +85,24 @@ flowchart TD
     DB -.-> BROLE
 
     %% ---------- Phase 3: retrieval ----------
-    subgraph P3["Phase 3 - Retrieval agent (planned)"]
+    subgraph P3["Phase 3 - Retrieval agent (built; validator body = Yash)"]
         direction TB
-        Q["user question"]:::planned
-        AGENT["LangGraph agent"]:::planned
-        T1["search(query, speaker?, topic?, channel?, date?)<br/>BM25 + dense + hybrid, benchmarked"]:::planned
-        T2["get_exchange(video, t)<br/>the question / answer around a moment"]:::planned
-        T3["get_context(video, start, end)<br/>render_passage: [Name] lines, cross-talk inline,<br/>header with main speaker + shares (built)"]:::planned
-        T4["get_turns(video, speaker)"]:::planned
+        Q["user question<br/>raven ask / POST /ask / GET /ask/stream (SSE)"]
+        AGENT["LangGraph agent (answers.agent)<br/>plan -> act (max 6 tool calls) -> draft -> validate -> repair once -> answer | abstain<br/>gpt-4.1-mini, claims + citations as JSON, cost guard $0.01"]
+        T1["search(query, k, video_ids, speaker)<br/>dense + teaser dedupe (BM25, RRF, split benchmarked: dense wins)<br/>speaker = holds most of the chunk's speech"]
+        T2["get_exchange(video, t)<br/>the question / answer around a moment"]
+        T3["get_context(video, start, end, pad)<br/>render_passage: [Name] lines, cross-talk inline"]
+        T4["get_turns(video, speaker)"]
+        VAL["citation validator V1-V6<br/>TODO(yash): answers.validate"]:::next
         Q --> AGENT
         AGENT --> T1 & T2 & T3 & T4
+        AGENT --> VAL
     end
     DB -.-> T1 & T2 & T3 & T4
+    BANS["bench answers (3f)<br/>citation hit / precision, attribution, quotes verbatim,<br/>abstention, LLM judge, cost, latency"]
+    BRET["bench retrieval (3a)<br/>BM25 / dense / RRF / weighted / split, +dedupe, paired bootstrap"]
+    AGENT --> BANS
+    DB --> BRET
 
     %% ---------- Phase 4-6: post-retrieval ----------
     subgraph P4["Phases 4-6 - Claims, recency, grounding (planned)"]
@@ -104,7 +110,7 @@ flowchart TD
         CLAIMS["claims with speakers<br/>stance, relation; leading question -> 'agreed with the framing'"]:::planned
         RECENT["latest relevant view per speaker<br/>opinion timeline"]:::planned
         RERANK["reranker"]:::planned
-        GROUND["citation validator + abstention"]:::planned
+        GROUND["abstention + answer cards (validator: see Phase 3)"]:::planned
         ANSWER["answer cards<br/>speaker, attribution state, 'watch from 08:42'"]:::planned
         CLAIMS --> RECENT --> RERANK --> GROUND --> ANSWER
     end
@@ -127,7 +133,9 @@ flowchart TD
 | Names | `speakers.reference`, `speakers.evaluate`, `speakers.pipeline.name_from_reference`, `set_speaker_names` | `video_speakers.person_id`, `people.voice_embedding` |
 | Structure | `speakers.turns`, `speakers.exchanges`, `speakers.questions` (candidates, rule / LLM labels), `llm` | `exchanges` (+ `source`, `confidence`), `llm_cache`, chunk `speakers` |
 | Embeddings | `embeddings`, `bench.runner` | `transcript_chunks.embedding`, `embedding_cache` |
-| Evaluation | `bench.metrics`, `bench.runner`, `bench.diarization`, `bench.question_turns` | `bench/results/*`, `docs/experiments/*` |
+| Retrieval | `retrieval.legs`, `retrieval.fusion`, `retrieval.dedupe`, `retrieval.search`, `retrieval.tools` | ranked hits, `get_exchange` / `get_context` / `get_turns` results |
+| Answers | `answers.agent` (LangGraph), `answers.prompts`, `answers.validate` (TODO(yash)), `answers.evidence`, `api.*` | `AskResponse` (claims, citations, validation, usage), SSE stream |
+| Evaluation | `bench.metrics`, `bench.runner`, `bench.retrieval`, `bench.answers`, `bench.diarization`, `bench.question_turns` | `bench/results/*`, `docs/experiments/*` |
 
 Runbooks for each stage: `skills/`. Plan and decisions: `docs/PLAN.md`. Where work stands:
 `docs/NEXT.md`.
