@@ -1,0 +1,9 @@
+dist
+node_modules
+public/mockServiceWorker.js
+src/components/ui
+src/mocks/fixtures
+pnpm-lock.yaml
+screenshots
+playwright-report
+test-results
