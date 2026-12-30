@@ -1,0 +1,93 @@
+{
+  "answer_id": "fake-answered",
+  "question": "Does checking my CIBIL score lower it?",
+  "status": "answered",
+  "answer": "No, checking your own CIBIL score does not lower it. Raj Shamani asked whether it does [1]. Bhavesh Jain called it a myth and compared it to weighing yourself every day and expecting your weight to change [2]. He said checking your own score regularly has no impact, while applying to many lenders for a loan is different [3].",
+  "claims": [
+    {
+      "id": 1,
+      "text": "Raj Shamani asked whether checking your own CIBIL score reduces it.",
+      "citation_ids": [
+        1
+      ]
+    },
+    {
+      "id": 2,
+      "text": "Bhavesh Jain said it is a myth, comparing it to weighing yourself every day and expecting your weight to change.",
+      "citation_ids": [
+        2
+      ]
+    },
+    {
+      "id": 3,
+      "text": "Bhavesh Jain said checking your own score has no impact, but applying to many lenders for a loan is a different matter.",
+      "citation_ids": [
+        3
+      ]
+    }
+  ],
+  "citations": [
+    {
+      "id": 1,
+      "video_id": "YRCwfsryyLg",
+      "video_title": "How Credit Scores Shape Your Financial Future | Bhavesh Jain | FO606 Raj Shamani",
+      "channel": "Raj Shamani",
+      "start": 883.9,
+      "end": 896.8,
+      "url": "https://www.youtube.com/watch?v=YRCwfsryyLg&t=883s",
+      "timestamp_label": "14:43",
+      "speaker": {
+        "name": "Raj Shamani",
+        "attribution": "verified",
+        "role": "host"
+      },
+      "quote": "Do you think checking CIBIL scores actually reduces your CIBIL score?",
+      "excerpt": "[Raj Shamani] CIBIL score, just a very out of the blue question. Do you think checking CIBIL scores actually reduces your CIBIL score? That That's a myth out there. Is it a myth or truth?"
+    },
+    {
+      "id": 2,
+      "video_id": "YRCwfsryyLg",
+      "video_title": "How Credit Scores Shape Your Financial Future | Bhavesh Jain | FO606 Raj Shamani",
+      "channel": "Raj Shamani",
+      "start": 896.8,
+      "end": 904.8,
+      "url": "https://www.youtube.com/watch?v=YRCwfsryyLg&t=896s",
+      "timestamp_label": "14:56",
+      "speaker": {
+        "name": "Bhavesh Jain",
+        "attribution": "verified",
+        "role": "guest"
+      },
+      "quote": "It's very similar to you saying that I am checking my weight every day and hence my weight will increase or decrease.",
+      "excerpt": "[Bhavesh Jain] Okay. It's very similar to you saying that I am checking my weight every day and hence my weight will increase or decrease."
+    },
+    {
+      "id": 3,
+      "video_id": "YRCwfsryyLg",
+      "video_title": "How Credit Scores Shape Your Financial Future | Bhavesh Jain | FO606 Raj Shamani",
+      "channel": "Raj Shamani",
+      "start": 907.7,
+      "end": 934.2,
+      "url": "https://www.youtube.com/watch?v=YRCwfsryyLg&t=907s",
+      "timestamp_label": "15:07",
+      "speaker": {
+        "name": "Bhavesh Jain",
+        "attribution": "verified",
+        "role": "guest"
+      },
+      "quote": "checking your own CIBIL score regularly have no impact",
+      "excerpt": "[Bhavesh Jain] It does not happen that way. Okay. Checking your own CIBIL score means checking your own financial health. So it doesn't affect my credit score at all, right? No, it doesn't. But you apply to multiple institutions for a loan, then it's a different perspective. But checking your own bank balances, checking your own investments or checking your own CIBIL score regularly have no impact."
+    }
+  ],
+  "validation": {
+    "status": "skipped",
+    "issues": []
+  },
+  "usage": {
+    "model": "gpt-4.1-mini",
+    "input_tokens": 2310,
+    "output_tokens": 240,
+    "cost_usd": 0.0013,
+    "latency_ms": 2840
+  }
+}
