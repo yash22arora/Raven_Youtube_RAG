@@ -16,7 +16,7 @@ whole process without re-deriving it. Each skill is a folder:
 | `raven-ingest` | add channels, discover videos, fetch captions + chapters, chunk, check stats |
 | `raven-speakers` | download audio, diarize with pyannote, name speakers from a human reference, score diarization |
 | `raven-chunk-benchmark` | run the chunking benchmark, audit the golden set, log an experiment |
-| `raven-retrieval` | search, `raven ask`, the retrieval and answer benchmarks, the API (Phase 3) |
+| `raven-retrieval` | search, `raven ask`, traces, the retrieval and answer benchmarks, the API (Phase 3) |
 | `raven-db-queries` | look things up in the database (video ids, statuses, coverage) |
 | `raven-dev-workflow` | tests, lint, migrations, the phase loop, commits, keeping these skills current |
 

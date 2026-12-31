@@ -125,7 +125,7 @@ def test_agent_answerer_passes_stages_and_filters_to_the_agent(monkeypatch):
 
 def test_stream_has_one_done_status_even_if_the_agent_reports_done():
     class Chatty(FakeAnswerer):
-        def ask(self, question, video_ids=None, speaker=None, on_stage=None):
+        def ask(self, question, video_ids=None, speaker=None, on_stage=None, client_hash=None):
             response = super().ask(question, video_ids, speaker, on_stage)
             if on_stage:
                 on_stage("done")

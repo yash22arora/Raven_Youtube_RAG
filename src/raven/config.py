@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     brief_points: int = 6  # summary points kept per episode
     brief_questions: int = 5  # suggested questions kept per episode
     brief_max_cost_usd: float = 0.10  # stop building one episode's brief past this
+    # Traces + rate limits (raven.traces)
+    client_hash_salt: str = "raven-dev-salt"  # CLIENT_HASH_SALT; a secret one when deployed
+    trust_proxy: bool = False  # read the client IP from X-Forwarded-For (only behind a proxy)
 
     # Phase 2: Hugging Face token for the pyannote models (optional until you diarize)
     hf_token: str = ""

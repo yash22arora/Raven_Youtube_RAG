@@ -348,3 +348,35 @@ def test_a_copied_unknown_tag_is_no_credit_not_a_name():
     )
     r, *_ = run(FakeModel(drafts=[d]))
     assert r.claims and r.citations[0].speaker.name == BHAVESH  # the span's holder, as uncredited
+
+
+def test_the_trace_records_every_step_with_its_timing_and_what_it_decided(monkeypatch):
+    seen = []
+
+    def fake_validate(claims, evidence, tolerance=2.0):
+        seen.append(len(claims))
+        return verdicts(claims, failing={2} if len(seen) == 1 else ())
+
+    monkeypatch.setattr(validator, "validate", fake_validate)
+    tools = FakeTools()
+    a = Agent(FakeModel(drafts=[good_claims(), good_claims()]), tools, validation="on")
+    r = a.ask("Does checking my CIBIL score lower it?")
+    t = a.last_trace
+    assert t["id"] == r.answer_id and t["status"] == "answered"
+    assert t["validation_status"] == "repaired" and t["cost_usd"] == r.usage.cost_usd
+    names = [s["step"] for s in t["steps"]]
+    assert names == ["plan", "act", "draft", "validate", "repair", "validate", "finalize"]
+    assert all(isinstance(s["ms"], int) and s["ms"] >= 0 for s in t["steps"])
+    act = t["steps"][1]
+    assert act["searches"][0]["query"] == "cibil myth" and act["searches"][0]["hits"]
+    assert act["read"] and act["tool_calls"] == 2  # one search, one read
+    first_validate = t["steps"][3]
+    assert [v[1] for v in first_validate["verdicts"]] == [True, False]
+    assert len(t["citations"]) == 2 and t["citations"][1][3] == BHAVESH
+
+
+def test_an_abstention_is_traced_too():
+    a = Agent(FakeModel(drafts=[]), FakeTools(hits=[]), validation="off")
+    a.ask("Anything?")
+    assert a.last_trace["status"] == "abstained"
+    assert a.last_trace["steps"][-1]["step"] == "abstain"

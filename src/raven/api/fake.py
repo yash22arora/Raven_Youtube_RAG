@@ -139,6 +139,7 @@ class FakeAnswerer:
         video_ids: list[str] | None = None,
         speaker: str | None = None,
         on_stage: Callable[[str], None] | None = None,
+        client_hash: str | None = None,
     ) -> AskResponse:
         for stage in ("planning", "searching", "reading", "drafting", "validating"):
             if on_stage:

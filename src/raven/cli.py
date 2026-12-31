@@ -64,6 +64,8 @@ speakers_app = typer.Typer(help="Phase 2: audio, diarization, speakers", no_args
 app.add_typer(speakers_app, name="speakers")
 app.add_typer(chunks_app, name="chunks")
 app.add_typer(bench_app, name="bench")
+traces_app = typer.Typer(help="Traces: one row per answered question", no_args_is_help=True)
+app.add_typer(traces_app, name="traces")
 brief_app = typer.Typer(
     help="Episode briefs: a cited summary + suggested questions per video", no_args_is_help=True
 )
@@ -1225,10 +1227,13 @@ def ask(
 ) -> None:
     """Answer a question from the ingested videos, with cited moments (costs ~$0.002)."""
     from raven.answers.factory import build_agent
+    from raven.traces import write_trace
 
     with open_session() as session:
         agent, embed, model = build_agent(session, validation=validation)
         response = agent.ask(question, video_ids=video or None, speaker=speaker)
+        if agent.last_trace is not None:
+            write_trace(session, agent.last_trace, "cli")
         session.commit()
     if as_json:
         typer.echo(response.model_dump_json(indent=2))
@@ -1526,3 +1531,77 @@ def brief_show(video: Annotated[str, typer.Option(help="Video id")]) -> None:
         for q in row.questions:
             typer.echo(f"- {q['question']} ({format_timestamp(q['start'])})")
         typer.echo(f"\n{row.model}, {row.prompt_version}, ${row.cost_usd:.4f}", err=True)
+
+
+# ---------------------------------------------------------------------- traces
+
+
+@traces_app.command("list")
+def traces_list(
+    hours: Annotated[float, typer.Option(help="Look back this many hours")] = 24.0,
+    limit: Annotated[int, typer.Option(help="At most this many, newest first")] = 20,
+    source: Annotated[str | None, typer.Option(help="api | cli | bench")] = None,
+) -> None:
+    """Recent questions: when, outcome, validation, cost, latency."""
+    from raven.models import Trace
+    from raven.traces import since_hours
+
+    with open_session() as session:
+        query = select(Trace).where(Trace.created_at >= since_hours(hours))
+        if source:
+            query = query.where(Trace.source == source)
+        rows = session.scalars(query.order_by(Trace.created_at.desc()).limit(limit))
+        for r in rows:
+            when = r.created_at.strftime("%m-%d %H:%M")
+            who = (r.client_hash or "-")[:8]
+            typer.echo(
+                f"{r.id} {when} {r.source:5} {who:8} {r.status:9} {r.validation_status or '-':8} "
+                f"${r.cost_usd:.4f} {r.latency_ms:>6} ms  {r.question[:60]}"
+            )
+
+
+@traces_app.command("show")
+def traces_show(trace_id: Annotated[str, typer.Argument(help="Trace id (= answer_id)")]) -> None:
+    """One trace in full: plan, steps with timings, citations, issues."""
+    from raven.models import Trace
+
+    with open_session() as session:
+        r = session.get(Trace, trace_id)
+        if r is None:
+            typer.echo(f"{trace_id}: no such trace", err=True)
+            raise typer.Exit(1)
+        typer.echo(
+            json.dumps(
+                {
+                    "id": r.id,
+                    "created_at": r.created_at.isoformat(),
+                    "source": r.source,
+                    "question": r.question,
+                    "video_ids": r.video_ids,
+                    "speaker": r.speaker,
+                    "status": r.status,
+                    "validation_status": r.validation_status,
+                    "model": r.model,
+                    "prompt_version": r.prompt_version,
+                    "tokens": [r.input_tokens, r.output_tokens],
+                    "cost_usd": r.cost_usd,
+                    "latency_ms": r.latency_ms,
+                    "error": r.error,
+                    **(r.detail or {}),
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+
+
+@traces_app.command("stats")
+def traces_stats(
+    hours: Annotated[float, typer.Option(help="Look back this many hours")] = 24.0,
+) -> None:
+    """Questions, clients, outcomes, cost, p50 / p95 latency and validation issues."""
+    from raven.traces import since_hours
+    from raven.traces import stats as trace_stats
+
+    with open_session() as session:
+        typer.echo(json.dumps(trace_stats(session, since_hours(hours)), indent=2))

@@ -31,6 +31,7 @@ from raven.answers.prompts import (
     ABSTAIN_TEXT,
     DRAFT_SYSTEM,
     PLAN_SYSTEM,
+    PROMPT_VERSION,
     REPAIR_SYSTEM,
 )
 from raven.api.schemas import (
@@ -107,6 +108,8 @@ class Run:
     abstain: bool = False
     over_budget: bool = False
     response: AskResponse | None = None
+    steps: list[dict] = field(default_factory=list)  # for the trace: one per node, with timing
+    searches: list[dict] = field(default_factory=list)  # query, speaker, hits [video, start, end]
 
 
 class State(TypedDict):
@@ -130,6 +133,7 @@ class Agent:
         self.on_stage = on_stage
         self.model_name = getattr(model, "model", "") or settings.answer_model
         self._usage0 = TokenUsage()
+        self.last_trace: dict | None = None
         self.graph = self._build()
 
     # ------------------------------------------------------------------ helpers
@@ -176,7 +180,15 @@ class Agent:
         for s in searches:
             speaker = run.speaker or (s.get("speaker") or None)
             run.tool_calls += 1
-            ranked.append(self.toolbox.search(str(s["query"]), SEARCH_K, run.video_ids, speaker))
+            results = self.toolbox.search(str(s["query"]), SEARCH_K, run.video_ids, speaker)
+            ranked.append(results)
+            run.searches.append(
+                {
+                    "query": str(s["query"]),
+                    "speaker": speaker,
+                    "hits": [[h.video_id, round(h.start, 1), round(h.end, 1)] for h in results],
+                }
+            )
         hits = _interleave(ranked)[:READ_HITS]
         self._stage("reading")
         run.tool_calls += 1  # one read of the top hits' speaker-tagged lines
@@ -315,7 +327,7 @@ class Agent:
     def _build(self):
         g = StateGraph(State)
         for name in ("plan", "act", "draft", "validate", "repair", "finalize", "abstain"):
-            g.add_node(name, getattr(self, name))
+            g.add_node(name, self._timed(name, getattr(self, name)))
         g.add_edge(START, "plan")
         g.add_conditional_edges("plan", self.after_plan, ["act", "abstain"])
         g.add_conditional_edges("act", self.after_act, ["draft", "abstain"])
@@ -325,6 +337,45 @@ class Agent:
         g.add_edge("finalize", END)
         g.add_edge("abstain", END)
         return g.compile()
+
+    def _timed(self, name: str, node: Callable[[State], State]) -> Callable[[State], State]:
+        """Run a node and add a trace step: its name, how long it took, what it decided."""
+
+        def wrapped(state: State) -> State:
+            started = time.monotonic()
+            out = node(state)
+            run = state["run"]
+            step = {"step": name, "ms": int((time.monotonic() - started) * 1000)}
+            step.update(_step_summary(name, run))
+            run.steps.append(step)
+            return out
+
+        return wrapped
+
+    def _trace(self, run: Run) -> dict:
+        r = run.response
+        assert r is not None
+        return {
+            "id": r.answer_id,
+            "question": run.question,
+            "video_ids": run.video_ids,
+            "speaker": run.speaker,
+            "status": r.status,
+            "validation_status": r.validation.status,
+            "model": r.usage.model,
+            "prompt_version": PROMPT_VERSION,
+            "input_tokens": r.usage.input_tokens,
+            "output_tokens": r.usage.output_tokens,
+            "cost_usd": r.usage.cost_usd,
+            "latency_ms": r.usage.latency_ms,
+            "plan": run.plan,
+            "steps": run.steps,
+            "citations": [
+                [c.video_id, c.start, c.end, c.speaker.name if c.speaker else None]
+                for c in r.citations
+            ],
+            "issues": [i.model_dump() for i in r.validation.issues],
+        }
 
     # ------------------------------------------------------------------ public
 
@@ -341,6 +392,7 @@ class Agent:
         run = Run(question, video_ids, speaker)
         self.graph.invoke({"run": run})
         assert run.response is not None
+        self.last_trace = self._trace(run)  # stored by the caller (raven.traces.write_trace)
         return run.response
 
     # ------------------------------------------------------------------ building the answer
@@ -421,6 +473,37 @@ class Agent:
                 latency_ms=int((time.monotonic() - run.started) * 1000),
             ),
         )
+
+
+# ---------------------------------------------------------------------- tracing
+
+
+def _step_summary(name: str, run: Run) -> dict:
+    """What a node decided, small enough to keep for every question."""
+    if name == "plan":
+        return {"plan": run.plan}
+    if name == "act":
+        return {
+            "searches": run.searches,
+            "read": [
+                [b.evidence.video_id, round(b.evidence.start, 1), round(b.evidence.end, 1)]
+                for b in run.blocks
+            ],
+            "tool_calls": run.tool_calls,
+        }
+    if name in ("draft", "repair"):
+        return {
+            "claims": len(run.draft.get("claims") or []),
+            "abstain": bool(run.draft.get("abstain")),
+        }
+    if name == "validate":
+        return {
+            "verdicts": [
+                [v.claim_id, v.ok, sorted({i.code for i in v.issues})] for v in run.verdicts
+            ],
+            "status": run.validation_status,
+        }
+    return {"over_budget": run.over_budget} if run.over_budget else {}
 
 
 # ---------------------------------------------------------------------- formatting

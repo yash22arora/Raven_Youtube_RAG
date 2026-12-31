@@ -33,6 +33,21 @@ Prints the answer, then `[n] Speaker (attribution) 08:42 <url>` lines. Costs abo
 (gpt-4.1-mini); answers are cached in `llm_cache`, so asking again is free. `auto` runs the
 validator when it is implemented and reports `skipped` while it raises `NotImplementedError`.
 
+## Traces: every question asked
+
+Each `raven ask` and every API / UI question is stored in `traces` (id = `answer_id`).
+
+```bash
+uv run raven traces list                    # last 24 h: id, time, source, client, status, validation, cost, ms
+uv run raven traces list --hours 168 --source api
+uv run raven traces show <answer_id>        # plan, each step with ms (searches + hits, evidence read,
+                                            # verdicts per claim, repair), citations, issues
+uv run raven traces stats                   # questions, clients, outcomes, cost, p50 / p95 latency, issue codes
+```
+
+Start from `traces show` when an answer looks wrong in the UI: it says which step went wrong.
+The client is a salted hash of the IP (`CLIENT_HASH_SALT`; set a real one when deployed).
+
 ## Debug one question
 
 ```bash

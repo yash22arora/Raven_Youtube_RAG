@@ -85,7 +85,15 @@ each checked by the citation validator when the brief was built. Every suggested
 answered once by the agent while building, so sending it to `/ask` (with `video_ids: [id]`)
 answers it and is served from the LLM cache. `VideoSummary.has_brief` says whether one exists.
 
+### Traces
+
+Every `/ask` and `/ask/stream` question is stored as a trace (`traces` table; see
+`raven traces show <answer_id>`): the trace id is the response's `answer_id`, so a bug report
+only needs that id. No response field changed. The caller is kept as a salted hash of the IP,
+never the IP itself.
+
 ## Changelog (additive changes since the contract was published)
 
 - 31 Dec 2026: `VideoDetail.brief` (episode summary + suggested questions) and
   `VideoSummary.has_brief`. Example: `docs/api-examples/video-detail.json`.
+- 31 Dec 2026: no contract change; `answer_id` is now also the trace id (`raven traces show`).

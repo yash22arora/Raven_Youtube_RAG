@@ -5,7 +5,7 @@ import json
 import queue
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -29,6 +29,7 @@ from raven.db import get_session, ping
 from raven.models import Diarization, Video
 from raven.models import EpisodeBrief as EpisodeBriefRow
 from raven.models import VideoSpeaker as VideoSpeakerRow
+from raven.traces import client_ip, hash_client
 
 app = FastAPI(title="Raven", version=__version__)
 app.add_middleware(
@@ -47,9 +48,16 @@ def health(session: SessionDep) -> dict:
     return {"status": "ok", "db": ping(session), "version": __version__}
 
 
+def _client_hash(request: Request) -> str | None:
+    remote = request.client.host if request.client else None
+    return hash_client(client_ip(remote, request.headers.get("x-forwarded-for")))
+
+
 @app.post("/ask")
-def ask(body: AskRequest, answerer: AnswererDep) -> AskResponse:
-    return answerer.ask(body.question, body.video_ids, body.speaker)
+def ask(body: AskRequest, answerer: AnswererDep, request: Request) -> AskResponse:
+    return answerer.ask(
+        body.question, body.video_ids, body.speaker, client_hash=_client_hash(request)
+    )
 
 
 _DONE = object()
@@ -58,6 +66,7 @@ _DONE = object()
 @app.get("/ask/stream")
 async def ask_stream(
     answerer: AnswererDep,
+    request: Request,
     question: str = Query(min_length=1),
     video_ids: Annotated[list[str] | None, Query()] = None,
     speaker: str | None = None,
@@ -65,10 +74,14 @@ async def ask_stream(
     """Status events as the agent moves, then the validated answer (never unvalidated text)."""
     loop = asyncio.get_running_loop()
     events: queue.Queue = queue.Queue()
+    client = _client_hash(request)
 
     def work() -> None:
         try:
-            events.put(("result", answerer.ask(question, video_ids, speaker, events_put_stage)))
+            result = answerer.ask(
+                question, video_ids, speaker, events_put_stage, client_hash=client
+            )
+            events.put(("result", result))
         except Exception as exc:  # surfaced as an `error` event, the stream still ends cleanly
             events.put(("error", str(exc) or exc.__class__.__name__))
         events.put(_DONE)
