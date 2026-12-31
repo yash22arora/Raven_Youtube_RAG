@@ -97,6 +97,7 @@ class VideoSummary(BaseModel):
     thumbnail_url: str
     diarized: bool
     speakers: list[VideoSpeaker]
+    has_brief: bool = False  # added 31 Dec 2026: a summary + suggested questions exist
 
 
 class Chapter(BaseModel):
@@ -104,5 +105,28 @@ class Chapter(BaseModel):
     title: str
 
 
+class BriefPoint(BaseModel):
+    text: str
+    citations: list[Citation]  # each checked by the citation validator when the brief was built
+
+
+class SuggestedQuestion(BaseModel):
+    question: str
+    start: float  # where the answer is in the video
+    end: float
+    url: str
+    timestamp_label: str
+
+
+class EpisodeBrief(BaseModel):
+    """A cited summary and suggested questions, built once per video at ingestion."""
+
+    headline: str | None = None
+    points: list[BriefPoint]
+    questions: list[SuggestedQuestion]  # each one was answered by the agent while building
+    created_at: str  # ISO 8601
+
+
 class VideoDetail(VideoSummary):
     chapters: list[Chapter]
+    brief: EpisodeBrief | None = None  # added 31 Dec 2026 (changelog); None = not built yet

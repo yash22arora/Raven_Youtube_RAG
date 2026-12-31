@@ -18,6 +18,7 @@ chunk_claims       Phase 4: claim-level stance extraction (bullish/bearish/...)
 query_logs         every question, what was retrieved and what was answered (debugging + evals)
 embedding_cache    every text ever embedded, keyed by (model, sha256 of the text), so re-chunking
                    and re-running experiments never pays OpenAI twice for the same text
+episode_briefs     one per video: a cited summary and suggested questions (raven.briefs)
 """
 
 from datetime import datetime
@@ -283,4 +284,30 @@ class EmbeddingCache(Base):
     model: Mapped[str] = mapped_column(String(64), primary_key=True)
     text_hash: Mapped[str] = mapped_column(String(64), primary_key=True)  # sha256 hex of the text
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EpisodeBrief(Base):
+    """A video's cited summary and suggested questions, built once at ingestion (raven.briefs).
+
+    `points`: [{"text", "citations": [api Citation dicts]}], every citation checked by the
+    citation validator. `questions`: [{"question", "start", "end"}], each one answered once by
+    the agent while building (so tapping it is a cache hit and never abstains).
+    `inputs_hash` covers what the brief was built from (lines + names + prompt version): a
+    brief whose inputs changed (renamed speakers, re-chunking) is stale and rebuilt.
+    """
+
+    __tablename__ = "episode_briefs"
+
+    video_id: Mapped[int] = mapped_column(
+        ForeignKey("videos.id", ondelete="CASCADE"), primary_key=True
+    )
+    headline: Mapped[str | None] = mapped_column(Text)
+    points: Mapped[list[dict]] = mapped_column(JSONB)
+    questions: Mapped[list[dict]] = mapped_column(JSONB)
+    prompt_version: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(String(64))
+    inputs_hash: Mapped[str] = mapped_column(String(64))
+    stats: Mapped[dict] = mapped_column(JSONB, server_default=sql_text("'{}'"))
+    cost_usd: Mapped[float] = mapped_column(Float, server_default=sql_text("0"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

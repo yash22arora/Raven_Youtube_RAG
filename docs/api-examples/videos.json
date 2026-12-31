@@ -18,7 +18,8 @@
         "role": "host",
         "attribution": "verified"
       }
-    ]
+    ],
+    "has_brief": true
   },
   {
     "video_id": "5WOTYJKKits",
@@ -84,7 +85,8 @@
         "role": null,
         "attribution": "verified"
       }
-    ]
+    ],
+    "has_brief": false
   },
   {
     "video_id": "0Fuxa5V-YnY",
@@ -94,6 +96,7 @@
     "duration": 1114,
     "thumbnail_url": "https://i.ytimg.com/vi/0Fuxa5V-YnY/hqdefault.jpg",
     "diarized": false,
-    "speakers": []
+    "speakers": [],
+    "has_brief": false
   }
 ]

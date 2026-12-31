@@ -16,13 +16,18 @@ from raven.api.deps import Answerer, get_answerer
 from raven.api.schemas import (
     AskRequest,
     AskResponse,
+    BriefPoint,
     Chapter,
+    EpisodeBrief,
+    SuggestedQuestion,
     VideoDetail,
     VideoSpeaker,
     VideoSummary,
 )
+from raven.citations import format_timestamp, youtube_timestamp_url
 from raven.db import get_session, ping
 from raven.models import Diarization, Video
+from raven.models import EpisodeBrief as EpisodeBriefRow
 from raven.models import VideoSpeaker as VideoSpeakerRow
 
 app = FastAPI(title="Raven", version=__version__)
@@ -121,6 +126,26 @@ def _speakers(rows: list[VideoSpeakerRow]) -> list[VideoSpeaker]:
     return list(best.values())
 
 
+def _brief(row: EpisodeBriefRow | None, video_id: str) -> EpisodeBrief | None:
+    if row is None:
+        return None
+    return EpisodeBrief(
+        headline=row.headline,
+        points=[BriefPoint(**p) for p in row.points],
+        questions=[
+            SuggestedQuestion(
+                question=q["question"],
+                start=q["start"],
+                end=q["end"],
+                url=youtube_timestamp_url(video_id, q["start"]),
+                timestamp_label=format_timestamp(q["start"]),
+            )
+            for q in row.questions
+        ],
+        created_at=row.created_at.isoformat(),
+    )
+
+
 def _summary(video: Video, rows: list[VideoSpeakerRow], diarized: bool) -> dict:
     return {
         "video_id": video.youtube_video_id,
@@ -132,6 +157,12 @@ def _summary(video: Video, rows: list[VideoSpeakerRow], diarized: bool) -> dict:
         "diarized": diarized,
         "speakers": _speakers(rows),
     }
+
+
+def _with_briefs(session: Session, ids: list[int]) -> set[int]:
+    return set(
+        session.scalars(select(EpisodeBriefRow.video_id).where(EpisodeBriefRow.video_id.in_(ids)))
+    )
 
 
 def _load(session: Session, video_id: str | None = None) -> list[tuple[Video, list, bool]]:
@@ -157,7 +188,9 @@ def _load(session: Session, video_id: str | None = None) -> list[tuple[Video, li
 
 @app.get("/videos")
 def list_videos(session: SessionDep) -> list[VideoSummary]:
-    return [VideoSummary(**_summary(v, rows, d)) for v, rows, d in _load(session)]
+    loaded = _load(session)
+    briefs = _with_briefs(session, [v.id for v, _, _ in loaded])
+    return [VideoSummary(**_summary(v, rows, d), has_brief=v.id in briefs) for v, rows, d in loaded]
 
 
 @app.get("/videos/{video_id}")
@@ -169,4 +202,10 @@ def get_video(video_id: str, session: SessionDep) -> VideoDetail:
     chapters = [
         Chapter(start=float(c["start"]), title=str(c["title"])) for c in (video.chapters or [])
     ]
-    return VideoDetail(**_summary(video, rows, diarized), chapters=chapters)
+    brief = _brief(session.get(EpisodeBriefRow, video.id), video.youtube_video_id)
+    return VideoDetail(
+        **_summary(video, rows, diarized),
+        has_brief=brief is not None,
+        chapters=chapters,
+        brief=brief,
+    )

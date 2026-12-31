@@ -75,9 +75,17 @@ whole text, one `citation` event per citation, then `done` with the full `AskRes
 `VideoSummary`: `{video_id, title, channel, published_at (ISO 8601), duration (seconds),
 thumbnail_url, diarized, speakers: [{name, role, attribution}]}`. Only named people
 (`verified` / `probable`) are listed in `speakers`; an unknown voice never appears. `VideoDetail`
-adds `chapters: [{start, title}]` (empty when the video has none). Only videos with a fetched
-transcript are listed.
+adds `chapters: [{start, title}]` (empty when the video has none) and `brief` (below). Only
+videos with a fetched transcript are listed.
+
+`brief` (null until `raven brief build` ran for the video): `{headline, points: [{text,
+citations: [Citation]}], questions: [{question, start, end, url, timestamp_label}], created_at}`.
+Citations are the same `Citation` objects as in `AskResponse` (speaker credit, quote, excerpt),
+each checked by the citation validator when the brief was built. Every suggested question was
+answered once by the agent while building, so sending it to `/ask` (with `video_ids: [id]`)
+answers it and is served from the LLM cache. `VideoSummary.has_brief` says whether one exists.
 
 ## Changelog (additive changes since the contract was published)
 
-- none yet
+- 31 Dec 2026: `VideoDetail.brief` (episode summary + suggested questions) and
+  `VideoSummary.has_brief`. Example: `docs/api-examples/video-detail.json`.

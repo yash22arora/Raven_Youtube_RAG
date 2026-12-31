@@ -16,7 +16,14 @@ uv run raven ingest transcripts --limit 10             # 3. captions + YouTube c
 uv run raven ingest chunk                              # 4. chunk: auto = turns_v2 where diarized, else pause_v1
 uv run raven ingest chapters --fetch-missing --show    # 5. chapters -> chunk topics (asks YouTube for missing ones)
 uv run raven ingest stats                              # 6. check counts per channel and chunker
+uv run raven brief build --missing                     # 7. cited summary + suggested questions (costs OpenAI)
 ```
+
+Step 7 runs **last**, after diarizing and naming (`raven-speakers`) for podcasts: a brief credits
+people by name, and renaming a voice makes its brief stale (rebuilt by the next `--missing`).
+About $0.02-0.05 an episode with pre-answering; `--max-cost` caps a run (default $1). Check one
+with `uv run raven brief show --video ID`. `--no-preanswer` skips asking each suggested question
+once (cheaper, but a suggestion may then lead to "not discussed").
 
 `scripts/ingest_channel.sh @handle [max_videos]` runs 1-6 for one channel with small, safe limits.
 
@@ -39,6 +46,10 @@ uv run raven ingest stats                              # 6. check counts per cha
   (no overlap). Videos that already have `turns_v2` chunks are skipped: after diarizing or naming,
   re-run with `--rechunk`. Later parts of a long answer get `context` = `Q (asker): question`,
   which is embedded with the chunk but never shown or quoted.
+- **Briefs** (`raven.briefs`): sections = chapters, else ~8-minute windows; teaser lines are left
+  out; every summary point goes through the citation validator; suggested questions are kept
+  only if the agent answers them. A brief is stored with an inputs hash (lines + names + prompt
+  version + model): `brief build --missing` rebuilds missing and stale ones only.
 - Chapter priority: description first, then YouTube's own chapters (`chapters_source`:
   description / youtube / none / NULL = not asked yet).
 

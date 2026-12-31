@@ -64,6 +64,10 @@ speakers_app = typer.Typer(help="Phase 2: audio, diarization, speakers", no_args
 app.add_typer(speakers_app, name="speakers")
 app.add_typer(chunks_app, name="chunks")
 app.add_typer(bench_app, name="bench")
+brief_app = typer.Typer(
+    help="Episode briefs: a cited summary + suggested questions per video", no_args_is_help=True
+)
+app.add_typer(brief_app, name="brief")
 
 
 @contextmanager
@@ -1423,3 +1427,102 @@ def bench_retrieval(
 
 if __name__ == "__main__":
     app()
+
+
+# ---------------------------------------------------------------------- briefs
+
+
+@brief_app.command("build")
+def brief_build(
+    video: Annotated[
+        list[str] | None, typer.Option(help="Only these video ids (repeatable)")
+    ] = None,
+    missing: Annotated[
+        bool, typer.Option("--missing", help="Every video whose brief is missing or stale")
+    ] = False,
+    redo: Annotated[bool, typer.Option("--redo", help="Rebuild even a fresh brief")] = False,
+    preanswer: Annotated[
+        bool,
+        typer.Option(
+            "--preanswer/--no-preanswer",
+            help="Ask each suggested question once (drops those the agent can't answer)",
+        ),
+    ] = True,
+    max_cost: Annotated[
+        float, typer.Option(help="Stop the whole run past this many dollars")
+    ] = 1.0,
+) -> None:
+    """Build briefs (~$0.02-0.05 an episode with pre-answering; LLM answers are cached)."""
+    from raven.answers.factory import build_agent
+    from raven.briefs.build import BriefBuilder, build_and_store, videos_needing_briefs
+    from raven.llm import DBCachedJSON, OpenAIJSON
+
+    if not video and not missing:
+        typer.echo("Give --video ID (repeatable) or --missing.", err=True)
+        raise typer.Exit(2)
+    settings = get_settings()
+    total = 0.0
+    with open_session() as session:
+        model = DBCachedJSON(OpenAIJSON(settings.brief_model), session)
+        answerer = None
+        if preanswer:
+            agent, _, _ = build_agent(session)
+
+            def answerer(question: str, video_ids: list[str]):
+                return agent.ask(question, video_ids=video_ids)
+
+        builder = BriefBuilder(model, answerer)
+        if video:
+            targets = list(session.scalars(select(Video).where(Video.youtube_video_id.in_(video))))
+            unknown = set(video) - {v.youtube_video_id for v in targets}
+            for vid in sorted(unknown):
+                typer.echo(f"{vid}: not in the database", err=True)
+        else:
+            targets = videos_needing_briefs(session, builder.model_name)
+        for v in targets:
+            if total > max_cost:
+                typer.echo(f"stopped: ${total:.3f} spent (cap ${max_cost:.2f})", err=True)
+                break
+            state, row = build_and_store(session, v, builder, redo=redo)
+            session.commit()
+            if row is None or state != "built":
+                typer.echo(f"{v.youtube_video_id}: {state}")
+                continue
+            total += row.cost_usd
+            st = row.stats
+            typer.echo(
+                f"{v.youtube_video_id}: built, {len(row.points)} points, "
+                f"{len(row.questions)} questions | sections {st.get('sections_read')}/"
+                f"{st.get('sections')}, points valid {st.get('points_valid')} + salvaged "
+                f"{st.get('points_salvaged')} of {st.get('points_drafted')}, questions answered "
+                f"{st.get('questions_answered')} | ${row.cost_usd:.4f}"
+            )
+    typer.echo(f"total ${total:.4f}", err=True)
+
+
+@brief_app.command("show")
+def brief_show(video: Annotated[str, typer.Option(help="Video id")]) -> None:
+    """Print a video's brief: headline, cited points, suggested questions."""
+    from raven.models import EpisodeBrief
+
+    with open_session() as session:
+        v = session.scalar(select(Video).where(Video.youtube_video_id == video))
+        row = session.get(EpisodeBrief, v.id) if v is not None else None
+        if row is None:
+            typer.echo(f"{video}: no brief (run `raven brief build --video {video}`)", err=True)
+            raise typer.Exit(1)
+        typer.echo(v.title)
+        if row.headline:
+            typer.echo(f"\n{row.headline}")
+        typer.echo("")
+        for i, p in enumerate(row.points, start=1):
+            typer.echo(f"{i}. {p['text']}")
+            for c in p["citations"]:
+                who = c["speaker"]["name"] if c.get("speaker") else "unknown speaker"
+                typer.echo(f"   {c['timestamp_label']} {who} {c['url']}")
+                if c.get("quote"):
+                    typer.echo(f'   "{c["quote"]}"')
+        typer.echo("\nSuggested questions:")
+        for q in row.questions:
+            typer.echo(f"- {q['question']} ({format_timestamp(q['start'])})")
+        typer.echo(f"\n{row.model}, {row.prompt_version}, ${row.cost_usd:.4f}", err=True)

@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     answer_model: str = "gpt-4.1-mini"
     answer_validation: str = "auto"
     answer_max_cost_usd: float = 0.01  # abstain when one question has cost more than this
+    # Episode briefs (raven.briefs): a cited summary + suggested questions per video
+    brief_model: str = "gpt-4.1-mini"
+    brief_points: int = 6  # summary points kept per episode
+    brief_questions: int = 5  # suggested questions kept per episode
+    brief_max_cost_usd: float = 0.10  # stop building one episode's brief past this
 
     # Phase 2: Hugging Face token for the pyannote models (optional until you diarize)
     hf_token: str = ""
