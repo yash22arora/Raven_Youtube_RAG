@@ -45,6 +45,19 @@ class Settings(BaseSettings):
     # Traces + rate limits (raven.traces)
     client_hash_salt: str = "raven-dev-salt"  # CLIENT_HASH_SALT; a secret one when deployed
     trust_proxy: bool = False  # read the client IP from X-Forwarded-For (only behind a proxy)
+    # Limits (L3 / L5, decided 1 Jan 2027). A "day" starts at midnight in limits_timezone.
+    limits_timezone: str = "Asia/Kolkata"
+    questions_per_ip_day: int = 10  # questions that cost money; fully cached ones are free
+    new_videos_per_ip_day: int = 1
+    new_videos_per_day: int = 5  # for everyone together: protects the home machine's time
+    daily_spend_cap_usd: float = 1.0
+    max_video_minutes: int = 90
+    # Home worker (L5)
+    worker_name: str = "home"
+    worker_poll_fast_s: int = 15  # after recent activity
+    worker_poll_slow_s: int = 120  # when idle, so a sleeping hosted database can sleep
+    worker_stale_minutes: int = 10  # a running job with no heartbeat this long was interrupted
+    worker_online_minutes: int = 5  # last poll within this -> "online" in the UI
 
     # Phase 2: Hugging Face token for the pyannote models (optional until you diarize)
     hf_token: str = ""

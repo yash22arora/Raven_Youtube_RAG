@@ -20,6 +20,8 @@ embedding_cache    every text ever embedded, keyed by (model, sha256 of the text
                    and re-running experiments never pays OpenAI twice for the same text
 episode_briefs     one per video: a cited summary and suggested questions (raven.briefs)
 traces             one per answered question: plan, tool calls, validation, cost (raven.traces)
+ingest_jobs        videos added from the UI, run by the home worker; stage and progress (raven.jobs)
+worker_status      when each home worker last polled, what it runs, paused or not
 """
 
 from datetime import datetime
@@ -341,3 +343,62 @@ class Trace(Base):
     latency_ms: Mapped[int] = mapped_column(Integer, server_default=sql_text("0"))
     detail: Mapped[dict] = mapped_column(JSONB, server_default=sql_text("'{}'"))
     error: Mapped[str | None] = mapped_column(Text)
+
+
+class IngestJob(Base):
+    """A video someone asked to add from the UI (MVP launch L5). The hosted API inserts it; the
+    worker on the home machine claims it, runs the pipeline stage by stage and records progress
+    here, which the UI streams. The only input the worker acts on is `youtube_video_id`, an
+    11-character id checked by the API, by this table and again by the worker (raven.jobs).
+
+    `stages` maps a stage name to {"ms": duration} once it is done. At most one queued or running
+    job per video (partial unique index)."""
+
+    __tablename__ = "ingest_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "status in ('queued', 'running', 'done', 'failed', 'rejected')",
+            name="ck_ingest_jobs_status",
+        ),
+        CheckConstraint("youtube_video_id ~ '^[A-Za-z0-9_-]{11}$'", name="ck_ingest_jobs_video_id"),
+        Index("ix_ingest_jobs_status_created", "status", "created_at"),
+        Index("ix_ingest_jobs_client_created", "client_hash", "created_at"),
+        Index(
+            "ux_ingest_jobs_active_video",
+            "youtube_video_id",
+            unique=True,
+            postgresql_where=sql_text("status in ('queued', 'running')"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    youtube_video_id: Mapped[str] = mapped_column(String(11))
+    client_hash: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), server_default="queued")
+    stage: Mapped[str | None] = mapped_column(String(16))
+    stage_progress: Mapped[float | None] = mapped_column(Float)
+    message: Mapped[str | None] = mapped_column(Text)
+    error: Mapped[str | None] = mapped_column(Text)
+    attempts: Mapped[int] = mapped_column(Integer, server_default=sql_text("0"))
+    stages: Mapped[dict] = mapped_column(JSONB, server_default=sql_text("'{}'"))
+    video_id: Mapped[int | None] = mapped_column(ForeignKey("videos.id", ondelete="SET NULL"))
+    worker: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class WorkerStatus(Base):
+    """One row per home worker: when it last polled (so the UI can say online / offline), what it
+    is running, and whether it is paused (`raven worker --pause`)."""
+
+    __tablename__ = "worker_status"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    version: Mapped[str | None] = mapped_column(String(32))
+    current_job: Mapped[str | None] = mapped_column(String(16))
+    paused: Mapped[bool] = mapped_column(Boolean, server_default=sql_text("false"))
