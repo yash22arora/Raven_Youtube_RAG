@@ -1,4 +1,4 @@
-import { Link, NavLink, Outlet } from 'react-router'
+import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { cn } from '@/lib/utils'
 
@@ -9,6 +9,7 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
   )
 
 export function Layout() {
+  const { pathname } = useLocation()
   return (
     <div className="flex min-h-svh flex-col">
       <a
@@ -26,11 +27,15 @@ export function Layout() {
             Raven
           </Link>
           <nav aria-label="Main" className="flex items-center gap-1">
-            <NavLink to="/" end className={navClass}>
-              Library
-            </NavLink>
-            <NavLink to="/ask" className={navClass}>
+            <NavLink
+              to="/"
+              className={({ isActive }) => navClass({ isActive: isActive || pathname === '/ask' })}
+              end
+            >
               Ask
+            </NavLink>
+            <NavLink to="/how-it-works" className={navClass}>
+              How it works
             </NavLink>
             <ThemeToggle />
           </nav>

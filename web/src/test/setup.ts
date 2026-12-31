@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
-import { afterEach } from 'vitest'
+import { afterEach, vi } from 'vitest'
 
 afterEach(() => cleanup())
 
@@ -24,3 +24,6 @@ class RO {
   disconnect() {}
 }
 globalThis.ResizeObserver ??= RO as unknown as typeof ResizeObserver
+
+// No WebGL in jsdom: the dithering shader is decoration, so a stub is enough.
+vi.mock('@paper-design/shaders-react', () => ({ Dithering: () => null }))
