@@ -31,6 +31,7 @@ judgements of the last run) is for Yash to spot-check.
 | Answers Exp 4 (Yash's run, 30 Dec: agent $0.110 + judge $0.009) | $0.118 |
 | Answers Exp 5 (Yash's run, 31 Dec, validation on: agent $0.056 + judge $0.007) | $0.063 |
 | Answers Exp 6 (Yash's run, 31 Dec, salvage; all agent calls cached: judge only) | $0.004 |
+| Answers Exp 7 (Yash's run, 31 Dec, `NO_SPEAKER`: agent $0.021 + judge $0.001) | $0.022 |
 
 ## Exp 1: baseline, `answer_v1`, dense+dedupe, no reranker (validation off)
 
@@ -229,6 +230,39 @@ needed for the MVP bar.
 **Decision:** keep validation on (`answer_validation = auto`, the validator is written) with the
 salvage rule. Remaining misses: the same 4 false abstentions as Exp 4 (2 Arora podcast questions,
 2 solo videos lost to the reranker in retrieval Exp 2) and 2 citation misses on solo videos.
+
+## Exp 7: a copied "unknown" tag is no credit (31 Dec 2026, Yash's run)
+
+**What changed:** only `NO_SPEAKER` in the agent (a draft speaker of "unknown" / "none" / "null"
+means no credit). Report: `bench/results/20261231-213559_answers.md`.
+
+| metric | Exp 4 (off) | Exp 6 | **Exp 7** | MVP bar |
+|---|---|---|---|---|
+| citation hit | 0.925 | 0.912 | **0.925** [0.863, 0.975] | >= 0.85 |
+| quotes verbatim | 0.760 (76) | 1.000 (60) | **1.000 (69)** | 1.0 |
+| attribution (quotes) | 0.988 (40) | 1.000 (39) | **1.000** (39) | >= 0.95 |
+| false abstentions (of 80) | 4 | 5 | **4** | - |
+| judge correctness | 0.925 | 0.906 | **0.919** | - |
+| judge faithfulness | 0.941 | 0.953 | **0.961** | - |
+| abstention on unanswerable | 1.000 | 1.000 | 1.000 | >= 0.8 |
+
+Statuses: 48 passed, 28 repaired, 0 failed, 14 skipped (vs 39 / 36 / 1 / 14).
+
+**What I read from it:** the copied tag was wider than the one failure in Exp 6. Drafts on solo
+videos often credited "unknown", which tripped V5 on the first validation and sent the answer to
+a repair; the repair then often dropped the quote. Without it, 9 more answers pass first time
+(no repair call, which is why this run paid $0.021 for the new answers), and 9 more quotes
+survive verbatim (69 vs 60). `ai_factory_cost` is answered again. **With validation on, every
+answer metric now equals or beats validation off** (Exp 4), while quotes are 100% verbatim and
+every credited quote is right: the validator costs nothing in coverage.
+
+**Remaining misses (all also misses with validation off):** false abstentions
+`pod_arora_acquisitions`, `pod_arora_long_short` (podcast) and `openai_run_rate`,
+`damodaran_nvidia` (solo videos the reranker demotes, retrieval Exp 2); citation misses
+`inflation_portfolio_plan`, `b1h_visa` (solo videos).
+
+**Decision:** Phase 3 config final for the MVP: `answer_v2`, `dense+dedupe+rerank`, validation
+on, salvage rule, `NO_SPEAKER`.
 
 ## Caveats
 

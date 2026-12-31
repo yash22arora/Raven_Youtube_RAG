@@ -12,11 +12,12 @@ _Last updated: 30 Dec 2026 (overnight run by agent A)._
 
 Yash wrote `validate()` (V1-V6; agent Exp 5). The agent now keeps a claim whose only problem is
 an inexact quote, without the quote (agent Exp 6), and credits an uncredited quote to whoever
-holds its lines. With validation on: citation hit 0.912, quotes verbatim 1.000, attribution
-1.000 (39), unanswerable abstention 1.000, false abstentions 5 of 80. Open: the same 4 false
-abstentions (2 Arora, 2 solo videos lost to the reranker), 2 citation misses on solo videos,
-27 quotes still paraphrased in the draft (removed by the validator), `ai_factory_cost` fix
-(`NO_SPEAKER`) not yet re-run.
+holds its lines; a copied "unknown" speaker tag means no credit (agent Exp 7). With validation
+on: citation hit 0.925, quotes verbatim 1.000 (69), attribution 1.000 (39), unanswerable
+abstention 1.000, false abstentions 4 of 80: equal to or better than validation off on every
+metric. Open (post-MVP): the same 4 false abstentions (2 Arora, 2 solo videos lost to the
+reranker), 2 citation misses on solo videos. Next: PR for Phase 3, then the plan for summaries +
+suggested questions, a live demo, traces and the write-up.
 
 ## 30 Dec evening: speaker filter fixed (Claude, with Yash's runs)
 

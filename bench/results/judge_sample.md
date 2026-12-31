@@ -67,10 +67,10 @@
 
 - [1] 16:30 ?: [unknown] single winner. That's why TSMC is still at the top of my list. TSMC makes chips for almost every competitor in almost every chip market, from Nvidia and AMD to Google and Microsoft and even Apple and Qualcomm. They make data center GPUs, CPUs, and custom processors, so they get paid no mat
 - [2] 13:00 ?: [unknown] ASML, Lam Research, and KLA all sell machines that make these chips as well, while Vantiv and GE Vernova power and cool data centers regardless of which chips they're running. SK Hynix was the biggest AI memory supplier for the first half of the year, reportedly making
-- [3] 13:30 ?: [unknown] memory years in advance. On November 17th, they said that they'd committed to spending $390 billion on supplies primarily related to the multi-year procurement of memory. That's more than a full year's worth of Nvidia's revenue. On the other side of those deals, Micron CEO said that their 
+- [3] 13:30 ?: [unknown] memory years in advance. On November 17th, they said that they'd committed to spending $390 billion on supplies primarily related to the multi-year procurement of memory. That's more than
 - [4] 13:15 ?: [unknown] half of the year, reportedly making memory for Nvidia, Google's TPUs, and Microsoft's Maia 200s. Micron makes the memory for Nvidia, AMD, and Amazon as well, so that's why it gets a green
 
-**Judge:** correctness 2/2, faithfulness 1/2, reason: The system answer correctly lists the companies benefiting either way as in the reference, but it incorrectly names 'Vantiv' instead of 'Vertiv' as per the cited excerpts, showing a minor inaccuracy in faithfulness.
+**Judge:** correctness 2/2, faithfulness 2/2, reason: The system answer accurately lists the companies benefiting regardless of which AI chips win, matching the reference and fully supported by the cited excerpts.
 
 ## pod_khosla_it_services
 **Question:** How does Vinod Khosla think incumbent IT services companies are reacting to AI?
@@ -94,11 +94,10 @@
 ## pod_kamath_hydroponic
 **Question:** How big is the hydroponic farm Nikhil Kamath described, and what does it produce?
 
-**Answer:** Nikhil Kamath described his hydroponic farm as being about 400 to 500 square feet in size. [1] The hydroponic farm produces enough food for his family. [2]
+**Answer:** Nikhil Kamath described his hydroponic farm as being about 400 to 500 square feet in size. [1]
 
 - [1] 2:07:41 Nikhil Kamath: [Varun Mayya] we'll have to figure out how to farm in
 [Nikhil Kamath] a smaller space you can actually so in my house in JP nagar on the Terrace we have a what would I say 400 square feet 500 square feet hydroponic Farm it easily produces enough for for the
 [Varun Mayya] family for the family
-- [2] 2:07:55 Varun Mayya: [Varun Mayya] family for the family yeah that's that's that's that's a good thing right and and it's just like my worries like people will end up getting very violent the law is going to be full
 
-**Judge:** correctness 2/2, faithfulness 2/2, reason: The answer matches the reference in size and production details and is fully supported by the cited excerpts.
+**Judge:** correctness 1/2, faithfulness 2/2, reason: The system answer correctly states the size of the hydroponic farm but omits that it produces enough for the family, which is in the cited excerpt.
