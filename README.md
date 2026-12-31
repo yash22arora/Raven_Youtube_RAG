@@ -5,11 +5,59 @@ Ask an investment question and get an answer built only from the latest discussi
 > Personal research tool. Not investment advice. Answers are limited to what the selected creators said.
 
 
-Overview of the whole pipeline: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Where work stands and what's next: [`docs/NEXT.md`](docs/NEXT.md).
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph HOME["Home machine (ingestion)"]
+        direction TB
+        YT["YouTube video"] --> CAP["captions + chapters"]
+        CAP --> AUD["audio"] --> DIA["diarization<br/>who speaks when"]
+        DIA --> NAME["name the voices<br/>unknown stays unknown"]
+        NAME --> CHUNK["speaker-turn chunks<br/>+ who asked / who answered"]
+        CHUNK --> EMB["embeddings"]
+        EMB --> BRIEF["episode brief<br/>cited points + suggested questions"]
+    end
+
+    DB[("Postgres + pgvector")]
+    HOME -- "writes" --> DB
+
+    subgraph HOSTED["Hosted (answering)"]
+        direction TB
+        Q["question<br/>(optional: video, speaker)"] --> PLAN["plan searches"]
+        PLAN --> SEARCH["vector search<br/>+ speaker filter + rerank"]
+        SEARCH --> READ["read the evidence"]
+        READ --> DRAFT["draft cited claims"]
+        DRAFT --> VAL["validate every citation<br/>in range, verbatim quote, right speaker"]
+        VAL -- "fails" --> REPAIR["repair once"] --> VAL
+        VAL --> ANS["answer with timestamped links<br/>or 'not discussed'"]
+    end
+
+    DB -- "reads" --> SEARCH
+    ADD["'add a video' in the web app"] -- "job row" --> DB
+    HOME -. "polls for jobs, reports progress<br/>(outbound only, no open port)" .-> DB
+```
+
+**Why ingestion runs at home.** YouTube blocks most caption and media requests from cloud
+providers' IP addresses (the `youtube-transcript-api` README says as much), so a server can't
+fetch captions or audio reliably. Raven doesn't work around that with proxies. Ingestion
+(captions, audio, diarization with pyannote) runs on a home machine; the hosted part only
+answers questions from the database.
+
+**Adding a video from the web app** writes a job row. The home machine polls for jobs when it
+is awake and writes progress back, so the page can show each stage as it finishes. The home
+machine only makes outbound connections and opens no port, and a job holds nothing but a
+validated 11-character video id: nothing from the internet can choose what runs there. Design:
+`docs/PLAN.md` ("L5 design").
+
+Every stage in detail: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Where work stands and what's next: [`docs/NEXT.md`](docs/NEXT.md).
 
 ## Status
 
-Phase 0 (scaffold) done. Phase 1 (ingestion + chunking) plumbing is built; the cleaning and chunking functions are Yash's to write, see [docs/guides/phase-1.md](docs/guides/phase-1.md). See [docs/PLAN.md](docs/PLAN.md) for the roadmap and design decisions.
+Phases 0-3 are done: ingestion and chunking, speakers (diarization, naming, who asked whom), and
+cited answers through a validated agent with a web UI. Now: the MVP launch (episode briefs,
+traces, rate limits, a live demo, adding videos from the UI). Roadmap and decisions:
+[docs/PLAN.md](docs/PLAN.md).
 
 ## Quickstart
 

@@ -63,7 +63,7 @@ flowchart TD
     TR --> TURNS
 
     %% ---------- storage ----------
-    DB[("Postgres + pgvector<br/>channels, videos, transcripts (raw segments),<br/>transcript_chunks (text, context, topics[], speakers[], embedding, tsvector),<br/>diarizations, video_speakers (+ role), people, channel_hosts, exchanges (source: host / rules / llm),<br/>embedding_cache, llm_cache")]
+    DB[("Postgres + pgvector<br/>channels, videos, transcripts (raw segments),<br/>transcript_chunks (text, context, topics[], speakers[], embedding, tsvector),<br/>diarizations, video_speakers (+ role), people, channel_hosts, exchanges (source: host / rules / llm),<br/>embedding_cache, llm_cache, episode_briefs, traces,<br/>ingest_jobs, worker_status")]
     TOPICS --> DB
     SPK --> DB
     EXCH --> DB
@@ -97,12 +97,10 @@ flowchart TD
         T4["get_turns(video, speaker)"]
         VAL["citation validator V1-V6 (answers.validate, by Yash)<br/>after one repair: failing claims dropped,<br/>except quote-only (V3) failures: claim kept without the quote"]
         FILT["search filters: role, topic, channel, date (3c)"]:::planned
-        TRACE["traces per run: plan, tool calls, cost (3h)"]:::planned
         Q --> AGENT
         AGENT --> T1 & T2 & T3 & T4
         AGENT --> VAL
         FILT -.-> T1
-        AGENT -.-> TRACE
     end
     subgraph UI["web/ - React UI (built)"]
         direction TB
@@ -110,16 +108,34 @@ flowchart TD
         SCHECK["speaker-check modal<br/>(UI only; needs a set-name endpoint)"]:::planned
     end
     WEB --> Q
+
+    %% ---------- MVP launch ----------
+    subgraph L["MVP launch (branch milestones/mvp-launch)"]
+        direction TB
+        BRIEF["brief build (L1, built)<br/>sections = chapters or ~8 min windows, teaser left out<br/>per section: points + questions -> citation validator<br/>pick 6 points + 5 questions; each question pre-answered by the agent<br/>-> episode_briefs; served on GET /videos/{id}"]
+        TRACE["traces (L2, built)<br/>per question: plan, timed steps, searches, evidence,<br/>verdicts, tokens, cost, latency, hashed IP -> traces table; raven traces list / show / stats"]
+        RATE["rate limits (L3)<br/>per hashed IP per day: 10 questions, 1 new video;<br/>global daily spend cap + new-video cap; counted from traces + ingest_jobs"]:::planned
+        JOBS["add a video (L5)<br/>POST /ingest -> ingest_jobs row -> home worker on the Mac polls (outbound only),<br/>claims with SKIP LOCKED, runs check -> captions -> audio -> diarize -> name<br/>-> chunks + embeddings -> chapters -> brief; progress over SSE to a UI stepper"]:::next
+        DEPLOY["live demo (L3)<br/>query side only: hosted Postgres + pgvector, API, web;<br/>ingestion stays on the Mac"]:::planned
+        WRITE["write-ups (L4)<br/>README, case study, LinkedIn post, demo video, resume bullets"]:::planned
+        TRACE --> RATE --> DEPLOY --> WRITE
+        RATE --> JOBS
+    end
+    DB --> BRIEF --> DB
+    AGENT --> BRIEF
+    AGENT --> TRACE --> DB
+    WEB -.-> DEPLOY
+    WEB -.-> JOBS
+    JOBS -.-> DB
     DB -.-> T1 & T2 & T3 & T4
     AGENT --> BANS
     DB --> BRET
 
     %% ---------- Phase 4-6: post-retrieval ----------
-    subgraph P4["Phases 4-5 - Claims and recency (planned; reranker, abstention and answer cards moved into Phase 3)"]
+    subgraph P4["Phases 4-5 - Claims and recency (planned; reranker, abstention, answer cards moved into Phase 3; summaries into the MVP launch)"]
         direction TB
         CLAIMS["claims with speakers<br/>stance, relation; leading question -> 'agreed with the framing'"]:::planned
         RECENT["latest relevant view per speaker<br/>opinion timeline"]:::planned
-        SUMM["episode summary + suggested questions<br/>(teaser spans = the editor's picks)"]:::planned
         CLAIMS --> RECENT
     end
     AGENT -.-> CLAIMS
@@ -143,6 +159,8 @@ flowchart TD
 | Embeddings | `embeddings`, `bench.runner` | `transcript_chunks.embedding`, `embedding_cache` |
 | Retrieval | `retrieval.legs` (speaker pre-filter), `retrieval.fusion`, `retrieval.dedupe`, `retrieval.rerank`, `retrieval.search`, `retrieval.tools` | ranked hits, `get_exchange` / `get_context` / `get_turns` results |
 | Answers | `answers.agent` (LangGraph), `answers.prompts`, `answers.validate` (Yash), `answers.evidence`, `api.*` | `AskResponse` (claims, citations, validation, usage), SSE stream |
+| Briefs | `briefs.sections`, `briefs.build`, `briefs.prompts`; `raven brief build / show` | `episode_briefs` (headline, cited points, suggested questions) |
+| Traces | `answers.agent` (`last_trace`: timed steps), `traces` (hash the client, store, count, stats); written by `api.deps` and `raven ask`; `raven traces list / show / stats` | `traces` (one row per question; `detail` JSONB holds plan, steps, citations, issues) |
 | UI | `web/` (Vite + React + TypeScript, Tailwind, shadcn/ui, TanStack Query, MSW mocks) | the ask / answer / episode screens over `/ask/stream` and `/videos` |
 | Evaluation | `bench.metrics`, `bench.runner`, `bench.retrieval`, `bench.answers`, `bench.diarization`, `bench.question_turns` | `bench/results/*`, `docs/experiments/*` |
 

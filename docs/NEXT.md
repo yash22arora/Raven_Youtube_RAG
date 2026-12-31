@@ -6,7 +6,47 @@
 **Keep this file current.** Update it at the end of every working session and whenever a step
 is finished, added or re-ordered (see `CLAUDE.md`). Newest state first; delete what's done.
 
-_Last updated: 30 Dec 2026 (overnight run by agent A)._
+_Last updated: 1 Jan 2027._
+
+## 1 Jan: L5 designed, limits decided, README flowchart
+
+Yash decided the limits: per IP per day, 10 questions on existing videos and 1 new video; the
+hosted site queues a job and the Mac picks it up when awake. Design (polling worker, progress,
+no remote execution on the Mac) and the Langfuse decision (keep our traces; optional Langfuse
+exporter after the demo is live) are in `docs/PLAN.md`. The README has a "How it works"
+flowchart and why ingestion runs at home (YouTube blocks cloud IPs). **Next:** build L5 in the
+order the plan lists (migration + `raven.jobs`, `raven worker`, API, UI stepper).
+
+**Later on 1 Jan:** briefs Exp 3 logged (quotes back on 5 of 6 points; stray caption dots now
+removed). L5 part 1 built: migration 0011 + `raven.jobs` + tests (758 pass). Next: `raven worker`
+(the poll loop and the stages, wired to the existing pipeline steps), then the API and stepper.
+
+## 31 Dec, late: L2 traces built; brief quotes trimmed, not dropped
+
+**Briefs (Exp 2 in `docs/experiments/briefs.md`):** `brief_v2` questions now cover what the
+points don't. But the 30-word quote cap dropped nearly every quote in 5WOTYJKKits, so a long
+quote is now cut to its leading whole sentences (`trim_quote`). To check (Exp 3):
+`uv run raven brief build --video 5WOTYJKKits --video YRCwfsryyLg --video 5H0IvIbBVx8 --redo`,
+then `raven brief show` and count the points that keep a quote.
+
+**Traces (L2):** migration 0010, `raven.traces`, the agent's `last_trace` (each graph step with its
+ms and what it decided), written by the API (also on errors) and `raven ask`;
+`raven traces list / show / stats`. 708 tests pass. To check: `uv run alembic upgrade head`, one
+`raven ask`, one question in the UI, then `raven traces list` and `raven traces show <id>`.
+
+**Next:** L5 locally (add-a-video: `ingest_jobs`, `raven worker`, `POST /ingest` + SSE progress,
+UI stepper), the brief on the episode page, then L3 (rate limits read `questions_since` /
+`spend_since`) once the demo decisions are made: who may add videos, home worker vs paid hosted
+ingestion, demo corpus, limits, hosting budget, domain.
+
+## 31 Dec night: MVP launch started (branch `milestones/mvp-launch`)
+
+PR #3 merged Phase 3. Plan: "MVP launch" in `docs/PLAN.md` (L1 briefs, L2 traces, L3 rate limits
++ live demo, L4 write-ups). **L1 built:** `raven.briefs` + `raven brief build / show`, migration
+0009 (`episode_briefs`), `VideoDetail.brief` / `VideoSummary.has_brief` (API changelog), 11 tests
+(698 pass). Not run on real episodes yet: `uv run alembic upgrade head`, then
+`uv run raven brief build --video YRCwfsryyLg --video 5WOTYJKKits --video 5H0IvIbBVx8` and
+`raven brief show --video ...` for a spot-check. Next: L2 traces.
 
 ## 31 Dec: validator in, Phase 3 MVP bars met
 

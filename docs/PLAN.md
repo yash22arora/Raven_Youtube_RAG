@@ -112,6 +112,109 @@ teaser `spans` are the editor's own picks) right after.
 | 3g | Built: `raven ask`, `POST /ask`, `GET /ask/stream` (SSE), `/videos`; contract in `docs/api.md`. UI: `web/` (agent B). |
 | 3c / 3h | After the MVP. |
 
+## MVP launch (branch `milestones/mvp-launch`, started 31 Dec 2026)
+
+Decided by Yash (31 Dec): after Phase 3, make Raven usable and showable before Phases 4-5. Four
+workstreams, in this order:
+
+| # | What | Status / design |
+|---|---|---|
+| L1 | **Episode briefs at ingestion**: a cited summary and suggested questions per video, so a viewer can skip the 1-4 h episode and ask about what interests them | **Built 31 Dec; first run on 3 episodes in `docs/experiments/briefs.md` (Exp 1-3, ~$0.04 an episode on a first build; `brief_v2` makes questions complement the points; quotes over 30 words are trimmed to whole sentences, stray caption punctuation removed; good enough for the MVP)** (`raven.briefs`, `raven brief build / show`, `episode_briefs` via migration 0009, `VideoDetail.brief`). Sections = chapters, else ~8 min windows; teaser lines left out, the moments it highlights passed to the model as the channel's picks; per section up to 3 points + 2 questions; every point through the citation validator (failing points dropped, V3-only salvaged without the quote, no repair call); one pick call keeps 6 points + 5 questions + a headline; every question is answered once by the agent (dropped if it abstains, cached for when a viewer taps it). Inputs hash (lines + names + prompts + model) marks briefs stale. ~$0.02-0.05 an episode. **Next:** Yash builds briefs for 3 episodes and spot-checks; then the UI shows them (episode page: headline, cited points, question chips). |
+| L2 | **Traces** (built 31 Dec) | A `traces` row per question (migration 0010): question, filters, plan, every graph step with its ms and what it decided (searches + hits, evidence read, draft size, verdicts per claim, repair), citations, validation status and issues, model, tokens, cost, latency, status, error, and a salted SHA-256 of the client IP (never the IP; `X-Forwarded-For` only with `TRUST_PROXY`). Written by the API (also on error) and `raven ask`; trace id = `answer_id`. `raven traces list / show / stats` (p50 / p95 latency, cost, issue codes). `questions_since` / `spend_since` are what L3 counts. JSON in Postgres; OpenTelemetry only if it earns its keep. |
+| L3 | **Rate limits + live demo** | **Limits decided (Yash, 1 Jan):** per hashed IP per day, **10 questions** on existing videos and **1 new video**; plus global caps, since an IP limit is easy to dodge (phone hotspot, VPN) and a whole office or college shares one IP: a daily spend cap (default $1, from `traces` + brief costs) and a daily cap on new videos for everyone (default 5, it protects the Mac's time). A question answered entirely from the cache (e.g. a brief's suggested question) costs nothing and does not count. The day resets at midnight IST. Over a limit: HTTP 429 with when it resets; spend cap: 503 "the demo is resting until tomorrow". IP from `X-Forwarded-For` only behind a trusted proxy; hashed with a secret salt, never stored raw. Deploy the query side only (ingestion stays on the Mac: YouTube blocks cloud IPs): hosted Postgres + pgvector loaded from a dump of the demo corpus (including `llm_cache`, so briefs' questions are instant), the API, the web app; CORS for the web origin; secrets server-side. Hosting picked by Yash from a researched shortlist (free tiers vs a few dollars a month). |
+| L5 | **Add a video from the UI, with live pipeline progress** (Yash, 31 Dec; queue decided 1 Jan) | Design below ("L5 design"). The hosted site only writes a job row; the Mac's `raven worker` pulls jobs when it is awake, runs the existing pipeline stage by stage and writes progress back; the UI streams that progress. Nothing on the Mac is reachable from outside. |
+| L6 | **A video link in the chat** (later) | A deterministic router before the agent: a YouTube link in the question -> already ingested: answer restricted to that video; not yet: start an L5 job, stream its progress in the chat, answer when it is done. No LLM decides this. |
+| L4 | **Write-ups** | README (what it does, live link, the architecture graph, how to run), a case study for Medium (the evaluation story: chunker experiments, diarization error, the speaker-filter bug, the validator's before/after), a short LinkedIn post, a 60-90 s demo video script, resume bullets. After the demo is live. |
+
+### L5 design: job queue, home worker, progress (1 Jan 2027)
+
+**Flow.** `POST /ingest {url}` on the hosted API -> a row in `ingest_jobs` -> the worker on the
+Mac claims it (`SELECT ... FOR UPDATE SKIP LOCKED`), runs the stages, updates the row after each
+one -> the UI reads the row through `GET /ingest/{job}` and an SSE stream.
+
+**Pull, not push: the Mac polls.** The worker makes outbound connections only (the database,
+YouTube, OpenAI, Hugging Face). It opens no port, no tunnel and no webhook, so there is nothing
+on the Mac for the internet to call. Polling rather than a subscription (Postgres
+`LISTEN / NOTIFY`): a sleeping Mac drops a long-lived connection anyway, pooled hosted Postgres
+endpoints usually don't support `LISTEN`, and polling picks up whatever queued while the Mac was
+asleep with no special case. Interval: 15 s after recent activity, backing off to 2 min when idle
+(a serverless database that sleeps when idle shouldn't be kept awake all day for nothing). Up to
+2 min of extra wait is nothing next to a diarization that takes many minutes.
+
+**The worker writes straight to the hosted database** (its own `DATABASE_URL` for the worker
+process), so a processed video is live on the demo the moment it is done; local development keeps
+its own database.
+
+**Job row (`ingest_jobs`).** id, youtube_video_id, client_hash, status (queued / running / done /
+failed / rejected), stage, stage_progress (0-1 where a stage can tell, e.g. diarization), message,
+error, attempts, per-stage timings (JSONB), created_at, started_at, finished_at, heartbeat_at,
+video_id once known. Plus `worker_status` (one row: last_seen_at, version, current job), touched
+on every poll, so the UI can say whether the home machine is online.
+
+**Stages** (each is an existing, idempotent pipeline step): check (metadata: public, not live,
+English captions, <= 90 min, Shorts refused) -> captions + chapters -> audio -> diarize -> name
+voices (`auto-name`; unknown stays unknown) -> exchanges + `turns_v2` chunks + embeddings ->
+chapters -> brief. A failed stage stores its error and stops; a re-run resumes, because every
+step skips what is already done.
+
+**Progress the viewer sees.** A stepper in the current UI style (like the ask stream's stages):
+done stages ticked with their time, the running one with its progress, the rest grey. While
+queued: queue position and "processing runs on a home machine; it is online / offline (last seen
+3 h ago), your video starts when it is back". The job id is in the URL, so the viewer can leave
+and come back; the library shows the video as "processing" until done. A running job whose
+heartbeat is older than 10 min was interrupted (Mac slept or quit): it goes back to the queue
+once, then fails with "interrupted".
+
+**Submitting.** The API parses the link (watch, youtu.be, shorts, embed URLs) down to the 11-char
+id and refuses anything else. Already ingested -> the video's page, no job, no count. Already
+queued by anyone -> that job. Limits from L3: 1 new video per IP per day, a global daily cap;
+rejected links and failures on our side don't count.
+
+**No remote execution on the Mac.** A job carries data, never code:
+1. The only field the worker acts on is `youtube_video_id`, checked against
+   `^[A-Za-z0-9_-]{11}$` by the API **and again by the worker** before anything happens (a row
+   could be written by anyone with database access). The id also names audio files, so the check
+   stops path tricks (`../`).
+2. The worker builds the YouTube URL itself from the id; the submitted link never reaches
+   yt-dlp. yt-dlp runs as a library with fixed options and `allowed_extractors=["youtube"]`;
+   no job field chooses a stage, a command, an option, a path or a model.
+3. No shell anywhere in the pipeline: no `subprocess`, `os.system` or `shell=True` (a test
+   enforces it; ffmpeg is called by yt-dlp's own post-processor with fixed arguments).
+4. Separate database roles: the hosted API can insert jobs and read; only the worker's role
+   writes content. Worker secrets stay on the Mac. Worst case if the hosted side is compromised:
+   someone queues public YouTube videos, within the caps.
+5. The worker runs as Yash's normal user, only when he starts it (`raven worker`, `--once`,
+   Ctrl-C), and `raven worker --pause` stops claiming jobs.
+6. Honest residual risk: a bug in yt-dlp or ffmpeg parsing a hostile media file. Keep both
+   updated; for more isolation the worker can later run in a Docker container with only `data/`
+   mounted.
+
+**Built in this order:** migration + `raven.jobs` (validate, enqueue with limits, claim, stage
+updates, heartbeat, reclaim) -> `raven worker` -> API (`POST /ingest`, `GET /ingest/{job}`, SSE)
+-> UI stepper -> L6 (a link in the chat).
+
+**Part 1 built (1 Jan):** migration 0011 (`ingest_jobs`, `worker_status`; a CHECK constraint
+on the id and one live job per video), `raven.jobs` (`parse_video_id`, `submit` with the per-IP
+and global limits, `claim` with `SKIP LOCKED` that fails a bad id instead of running it,
+`start_stage` / `progress` / `finish` / `reject` / `fail`, `reclaim_stale`, `job_view` for the
+stepper), `tests/unit/test_no_shell.py` (no subprocess, `os.system`, `shell=`, `eval` or `exec`
+anywhere in `src/`). The tests found a real hole: Python's `$` matches before a trailing
+newline, so ids are checked with `fullmatch`.
+
+### Observability: own traces vs Langfuse (1 Jan 2027)
+
+Our `traces` table stays either way: rate limits and the spend cap read it on every request, in
+the same database and transaction, which a hosted observability service can't do. Langfuse adds
+what ours doesn't have: a UI with the nested span tree and every prompt / completion, dashboards,
+scores and user feedback, LLM-as-judge on live traffic, datasets and prompt versions. Plan: after
+the demo is live, an **optional exporter** to Langfuse Cloud's free tier (on only when its keys
+are set): agent nodes as spans, each OpenAI call as a generation, bench judge scores as scores.
+Not self-hosted (it needs ClickHouse, Redis and S3, more than the whole demo).
+
+**Open for Yash:** the demo corpus (which channels and episodes, ~20-30 English podcast episodes,
+diarized and named); the global caps (defaults $1 and 5 new videos a day); hosting budget; a
+domain (e.g. a subdomain of `servatom.com`).
+
 ## Workflow per phase
 
 1. **Opus**: writes interfaces + *failing* tests for the phase, and marks the parts Yash writes with `# TODO(yash)`.
