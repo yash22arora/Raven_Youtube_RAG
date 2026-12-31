@@ -32,7 +32,7 @@ flowchart TD
     WATCH --> TR & CHAP
 
     %% ---------- Phase 2: speakers ----------
-    subgraph P2["Phase 2 - Speakers and conversation structure"]
+    subgraph P2["Phase 2 - Speakers and conversation structure (built; closed for the MVP)"]
         direction TB
         AUDIO["speakers fetch-audio<br/>yt-dlp -> 48 kbps 16 kHz mono MP3"]
         DIAR["speakers diarize<br/>pyannote community-1 on the Mac<br/>turns + one voice embedding per label"]
@@ -42,7 +42,7 @@ flowchart TD
         LLMNAME["speakers auto-name, N2 LLM<br/>names from title / description / chapters / lines<br/>(must appear there as a phrase; confidence >= 0.8; one name per label)<br/>N4: written only if a line ties it to that voice (self-intro, hand-off, chapter)<br/>or it is the one guest left; else 'to check', not written<br/>probable names never feed voice profiles"]
         SPK["speakers on chunks<br/>people with >= 3 s inside the chunk<br/>(unnamed voices never shown as names)"]
         HOST["host per video<br/>registry host, else channel's own person, else most hand-offs"]
-        QTURN["question turns (2f)<br/>hand-offs answered 3 s+ are candidates<br/>LLM labels question + kind from a tagged passage<br/>turns over 45 s need a question ending<br/>(rules = free fallback); asker = diarized speaker"]:::next
+        QTURN["question turns (2f)<br/>hand-offs answered 3 s+ are candidates<br/>LLM labels question + kind from a tagged passage<br/>turns over 45 s need a question ending<br/>(rules = free fallback); asker = diarized speaker<br/>default for exchanges: host rules (LLM labeler: post-MVP)"]
         ROLES["speakers roles (2g)<br/>host / co-host / guest / role_voice / none / unknown<br/>registry (speakers hosts) > hand-offs > not host"]
         EXCH["exchanges (time-anchored)<br/>question span, asker, answerers, kind<br/>stop at conversation cuts (chapter where the people change)<br/>overlapped speech starts no run"]
         TURNS["turns_v2 chunks (default; turns_v1 kept for comparison)<br/>speaker change ends a chunk; question + start of answer together<br/>(questions from the stored exchanges: anyone can ask;<br/>--turns-questions host = old host rule, experiments only);<br/>later parts carry hidden context 'Q (asker): ...'<br/>rebuilt on diarize, naming, speakers exchanges<br/>turns_v2 = turns_v1 + T7: chunks under 40 tokens join a neighbour"]
@@ -80,6 +80,8 @@ flowchart TD
         BQ["speakers eval-questions<br/>question turns vs gold (human turns): P / R / F1, kind"]
         BEX["bench exchanges<br/>stored exchanges vs gold, end to end:<br/>asker right / wrong / unknown"]
         BROLE["role accuracy (2g)"]:::planned
+        BRET["bench retrieval (3a, 3b)<br/>BM25 / dense / RRF / weighted / split, +dedupe, +rerank,<br/>paired bootstrap"]
+        BANS["bench answers (3f)<br/>citation hit / precision, attribution, quotes verbatim,<br/>abstention, LLM judge, cost, latency<br/>(trace one question: scripts/trace_ask.py)"]
     end
     DB --> BCH & BDI & BEX
     DB -.-> BROLE
@@ -89,30 +91,36 @@ flowchart TD
         direction TB
         Q["user question<br/>raven ask / POST /ask / GET /ask/stream (SSE)"]
         AGENT["LangGraph agent (answers.agent)<br/>plan -> act (max 6 tool calls) -> draft -> validate -> repair once -> answer | abstain<br/>gpt-4.1-mini, claims + citations as JSON, cost guard $0.01"]
-        T1["search(query, k, video_ids, speaker)<br/>dense + teaser dedupe (BM25, RRF, split benchmarked: dense wins)<br/>speaker = holds most of the chunk's speech"]
-        T2["get_exchange(video, t)<br/>the question / answer around a moment"]
+        T1["search(query, k, video_ids, speaker)<br/>dense + teaser dedupe -> LLM rerank of the top 30<br/>(BM25, RRF, weighted, split benchmarked: dense wins)<br/>speaker: only chunks tagged with that person, kept if they speak<br/>>= 30% or >= 15 s, then rerank (retrieval Exp 3)"]
+        T2["get_exchange(video, t)<br/>the question / answer around a moment<br/>(stored exchanges are host-labeled: a guest's question<br/>to the host shows the host as asker)"]
         T3["get_context(video, start, end, pad)<br/>render_passage: [Name] lines, cross-talk inline"]
         T4["get_turns(video, speaker)"]
-        VAL["citation validator V1-V6<br/>TODO(yash): answers.validate"]:::next
+        VAL["citation validator V1-V6<br/>TODO(yash): answers.validate<br/>(until then validation = skipped)"]:::next
+        FILT["search filters: role, topic, channel, date (3c)"]:::planned
+        TRACE["traces per run: plan, tool calls, cost (3h)"]:::planned
         Q --> AGENT
         AGENT --> T1 & T2 & T3 & T4
         AGENT --> VAL
+        FILT -.-> T1
+        AGENT -.-> TRACE
     end
+    subgraph UI["web/ - React UI (built)"]
+        direction TB
+        WEB["Vite + React + Tailwind + shadcn/ui<br/>library, ask box, status line from the SSE stream,<br/>answer with citation chips -> source cards<br/>(speaker + attribution badge, quote, 'watch from 08:42'),<br/>YouTube player seeks to the moment, abstain state"]
+        SCHECK["speaker-check modal<br/>(UI only; needs a set-name endpoint)"]:::planned
+    end
+    WEB --> Q
     DB -.-> T1 & T2 & T3 & T4
-    BANS["bench answers (3f)<br/>citation hit / precision, attribution, quotes verbatim,<br/>abstention, LLM judge, cost, latency"]
-    BRET["bench retrieval (3a)<br/>BM25 / dense / RRF / weighted / split, +dedupe, paired bootstrap"]
     AGENT --> BANS
     DB --> BRET
 
     %% ---------- Phase 4-6: post-retrieval ----------
-    subgraph P4["Phases 4-6 - Claims, recency, grounding (planned)"]
+    subgraph P4["Phases 4-5 - Claims and recency (planned; reranker, abstention and answer cards moved into Phase 3)"]
         direction TB
         CLAIMS["claims with speakers<br/>stance, relation; leading question -> 'agreed with the framing'"]:::planned
         RECENT["latest relevant view per speaker<br/>opinion timeline"]:::planned
-        RERANK["reranker"]:::planned
-        GROUND["abstention + answer cards (validator: see Phase 3)"]:::planned
-        ANSWER["answer cards<br/>speaker, attribution state, 'watch from 08:42'"]:::planned
-        CLAIMS --> RECENT --> RERANK --> GROUND --> ANSWER
+        SUMM["episode summary + suggested questions<br/>(teaser spans = the editor's picks)"]:::planned
+        CLAIMS --> RECENT
     end
     AGENT -.-> CLAIMS
     DB -.-> CLAIMS
@@ -133,8 +141,9 @@ flowchart TD
 | Names | `speakers.reference`, `speakers.evaluate`, `speakers.pipeline.name_from_reference`, `set_speaker_names` | `video_speakers.person_id`, `people.voice_embedding` |
 | Structure | `speakers.turns`, `speakers.exchanges`, `speakers.questions` (candidates, rule / LLM labels), `llm` | `exchanges` (+ `source`, `confidence`), `llm_cache`, chunk `speakers` |
 | Embeddings | `embeddings`, `bench.runner` | `transcript_chunks.embedding`, `embedding_cache` |
-| Retrieval | `retrieval.legs`, `retrieval.fusion`, `retrieval.dedupe`, `retrieval.search`, `retrieval.tools` | ranked hits, `get_exchange` / `get_context` / `get_turns` results |
+| Retrieval | `retrieval.legs` (speaker pre-filter), `retrieval.fusion`, `retrieval.dedupe`, `retrieval.rerank`, `retrieval.search`, `retrieval.tools` | ranked hits, `get_exchange` / `get_context` / `get_turns` results |
 | Answers | `answers.agent` (LangGraph), `answers.prompts`, `answers.validate` (TODO(yash)), `answers.evidence`, `api.*` | `AskResponse` (claims, citations, validation, usage), SSE stream |
+| UI | `web/` (Vite + React + TypeScript, Tailwind, shadcn/ui, TanStack Query, MSW mocks) | the ask / answer / episode screens over `/ask/stream` and `/videos` |
 | Evaluation | `bench.metrics`, `bench.runner`, `bench.retrieval`, `bench.answers`, `bench.diarization`, `bench.question_turns` | `bench/results/*`, `docs/experiments/*` |
 
 Runbooks for each stage: `skills/`. Plan and decisions: `docs/PLAN.md`. Where work stands:
