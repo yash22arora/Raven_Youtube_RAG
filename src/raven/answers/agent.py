@@ -20,7 +20,7 @@ A question that has cost more than `answer_max_cost_usd` stops and abstains.
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -53,6 +53,14 @@ MAX_SEARCHES = 2
 READ_HITS = 4
 SEARCH_K = 8
 MAX_CLAIMS = 4
+# After the repair, a claim that fails ONLY because its quote isn't word for word in the cited
+# lines (V3) keeps its claim and citation, without the quote and without the speaker credit that
+# came with it (agent Exp 5: dropping these claims cost 5 right answers). Every other failure
+# (no citation, wrong span, unnamed voice, someone else's words) still drops the claim.
+SALVAGE_CODES = {"V3"}
+# Speaker values that mean "no credit": the evidence tags unnamed voices "[unknown]", and the
+# model sometimes copies the tag instead of returning null (agent Exp 6: ai_factory_cost, V5).
+NO_SPEAKER = {"", "unknown", "none", "null", "n/a"}
 
 
 class Toolbox(Protocol):
@@ -243,13 +251,28 @@ class Agent:
 
     def finalize(self, state: State) -> State:
         run = state["run"]
-        if run.verdicts:  # the validator ran: drop the claims that still fail
-            ok_ids = {v.claim_id for v in run.verdicts if v.ok}
-            dropped = len(run.claims) - len(ok_ids)
-            run.claims = [c for c in run.claims if c.id in ok_ids]
+        if run.verdicts:  # the validator ran: drop (or salvage) the claims that still fail
+            verdict = {v.claim_id: v for v in run.verdicts}
+            kept: list[validator.Claim] = []
+            salvaged: set[int] = set()
+            for c in run.claims:
+                v = verdict.get(c.id)
+                if v is None or v.ok:
+                    kept.append(c)
+                elif _salvageable(c, v):
+                    kept.append(_without_quotes(c))
+                    salvaged.add(c.id)
+            changed = len(kept) != len(run.claims) or salvaged
+            run.claims = kept
+            run.issues = [
+                i.model_copy(update={"detail": f"{i.detail} (quote removed, claim kept)"})
+                if i.claim_id in salvaged
+                else i
+                for i in run.issues
+            ]
             if not run.claims:
                 run.validation_status = "failed"
-            elif run.repaired or dropped:
+            elif run.repaired or changed:
                 run.validation_status = "repaired"
         if not run.claims:
             return self.abstain(state)
@@ -344,13 +367,15 @@ class Agent:
                 if end <= start:
                     start, end = ev.start, ev.end
                 quote = c.get("quote")
-                speaker = c.get("speaker")
+                speaker = str(c.get("speaker") or "").strip()
+                if speaker.lower() in NO_SPEAKER:  # the model copied the [unknown] tag
+                    speaker = ""
                 citations.append(
                     validator.Citation(
                         ev.video_id,
                         start,
                         end,
-                        str(speaker).strip() if speaker else None,
+                        speaker or None,
                         str(quote).strip() if quote else None,
                     )
                 )
@@ -444,6 +469,29 @@ def format_block(block: Block) -> str:
     return "\n".join(lines)
 
 
+def _salvageable(claim: validator.Claim, verdict: validator.ClaimVerdict) -> bool:
+    codes = {i.code for i in verdict.issues}
+    return bool(codes) and codes <= SALVAGE_CODES and any(c.quote for c in claim.citations)
+
+
+def _without_quotes(claim: validator.Claim) -> validator.Claim:
+    """The claim with its quotes removed; a quoted citation also loses its speaker credit, since
+    that credit was only checked against the quote (V4). The card then names whoever holds the
+    cited lines, as for any uncredited citation."""
+    return replace(
+        claim,
+        citations=[replace(c, quote=None, speaker=None) if c.quote else c for c in claim.citations],
+    )
+
+
+def _quote_owner(quote: str, segs: list) -> str | None:
+    """The one named person whose lines hold an uncredited quote, else None (attribution
+    principle 1: words are credited from the turn they sit in, not from the span's majority)."""
+    held = validator.quote_holders(quote, [validator.normalize_text(s.text) for s, _ in segs])
+    owners = {segs[i][1] for i in held} if held else set()
+    return next(iter(owners)) if len(owners) == 1 else None
+
+
 def _citation_out(cid: int, c: validator.Citation, blocks: list[Block], hint: Block | None):
     block = next(
         (
@@ -467,7 +515,10 @@ def _citation_out(cid: int, c: validator.Citation, blocks: list[Block], hint: Bl
         else []
     )
     ref = people.get(c.speaker) if c.speaker else None
-    if ref is None and not c.speaker:  # no credit given: show the person holding most of the span
+    if ref is None and not c.speaker and c.quote:  # an uncredited quote: whoever said it
+        owner = _quote_owner(c.quote, segs)
+        ref = people.get(owner) if owner else None
+    elif ref is None and not c.speaker:  # no credit given: show the person holding most of the span
         seconds: dict[str, float] = {}
         for s, n in segs:
             if n in people:

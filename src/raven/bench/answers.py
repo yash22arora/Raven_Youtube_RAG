@@ -110,6 +110,7 @@ class AnswerRow:
     citations: list[dict]
     validation: str
     metrics: dict[str, float] = field(default_factory=dict)
+    validation_issues: list[dict] = field(default_factory=list)  # claim_id, code, detail
     judge: dict | None = None
     cost_usd: float = 0.0
     input_tokens: int = 0
@@ -228,6 +229,7 @@ def run_answers_benchmark(
                 answer=response.answer,
                 citations=[c.model_dump() for c in response.citations],
                 validation=response.validation.status,
+                validation_issues=[i.model_dump() for i in response.validation.issues],
                 cost_usd=response.usage.cost_usd,
                 input_tokens=response.usage.input_tokens,
                 output_tokens=response.usage.output_tokens,

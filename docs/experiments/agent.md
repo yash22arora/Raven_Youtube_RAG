@@ -29,6 +29,8 @@ judgements of the last run) is for Yash to spot-check.
 | Debug runs (plan + draft on 4 questions) | about $0.006 |
 | **Total, overnight** | **about $1.12** (an estimate: OpenAI's own usage page is the exact number) |
 | Answers Exp 4 (Yash's run, 30 Dec: agent $0.110 + judge $0.009) | $0.118 |
+| Answers Exp 5 (Yash's run, 31 Dec, validation on: agent $0.056 + judge $0.007) | $0.063 |
+| Answers Exp 6 (Yash's run, 31 Dec, salvage; all agent calls cached: judge only) | $0.004 |
 
 ## Exp 1: baseline, `answer_v1`, dense+dedupe, no reranker (validation off)
 
@@ -147,6 +149,86 @@ how often `>>` is a real change: about a third of the time away from pyannote's 
 **Decision:** keep the fix. Citation hit and correctness rise, false abstentions drop, and the
 one attribution error is a quote the validator will remove. The 30% / 15 s thresholds stay as
 set; attribution is the number to watch when they change.
+
+## Exp 5: Yash's validator on (31 Dec 2026)
+
+**What changed:** `validate()` written by Yash (V1-V6, `quote_holders` for V3 / V4 / V6, all 29
+`todo_yash` tests and 5 of his own pass; 682 tests in all). Everything else as Exp 4. Report:
+`bench/results/20261231-193010_agent_exp4_on.md` (run under the label `agent_exp4_on`; it is
+Exp 5 here, and the baseline is Exp 4, the same config with validation off).
+
+| metric | Exp 4 (off) | **Exp 5 (on)** | MVP bar |
+|---|---|---|---|
+| quotes verbatim | 0.760 (76) | **1.000** (60) | 1.0 |
+| attribution (quotes), n | 0.988 (40) | **1.000** (39) | >= 0.95 |
+| citation precision | 0.896 | 0.898 | - |
+| judge faithfulness | 0.941 | **0.979** | - |
+| citation hit | **0.925** [0.863, 0.975] | 0.850 [0.762, 0.925] | >= 0.85 (at the bar) |
+| false abstentions on answerable (80) | 4 | 9 | - |
+| judge correctness | 0.925 | 0.831 | - |
+| abstention on unanswerable (10) | 1.000 | 1.000 | >= 0.8 |
+
+Validation statuses: 39 passed, 32 repaired, 5 failed, 14 skipped. **Skipped = the draft itself
+abstained** (no claims to check): the 10 unanswerable questions and the same 4 false abstentions
+as Exp 4 (`pod_arora_acquisitions`, `pod_arora_long_short`, `openai_run_rate`,
+`damodaran_nvidia`). **Failed = every claim still failed after the one repair**, so the answer
+abstained: `pod_badshah_not_dating`, `golden_visa_cost`, `memory_price_rise`, `token_elasticity`,
+`ai_factory_cost`. All five were right in Exp 4 (citation at the gold moment); four are solo
+videos, where citations carry no speaker, so only V1-V3 apply and the failure is V3 (the quote
+isn't word for word: e.g. `memory_price_rise` joined pieces with "..."). `cerebras_concentration`
+kept an answer but lost its gold citation in the repair.
+
+**What I read from it:** the validator does exactly its job (quotes 100% verbatim, attribution
+100%, faithfulness up) but the drop rule is too blunt: a claim whose citation is right but whose
+quote is slightly off is thrown away with its correct timestamp, which costs 5 right answers and
+takes citation hit to the bar.
+
+**Change after Exp 5 (agent, mine, not the validator):** after the repair, a claim that fails
+only V3 keeps the claim and its citation, without the quote and without the speaker credit that
+came with it (`SALVAGE_CODES`); V1 / V2 / V4 / V5 / V6 still drop the claim. And an uncredited
+quote on a card is credited to whoever holds the quoted lines (via `quote_holders`), not to the
+span's majority speaker, which could name the wrong person. `bench answers` rows now keep the
+validation issues. Tests: 686 pass. **Exp 6 (Yash's run) measures it.**
+
+## Exp 6: keep the claim when only the quote is off (31 Dec 2026, Yash's run)
+
+**What changed:** the agent's drop rule after Exp 5 (`SALVAGE_CODES = {"V3"}`) and uncredited
+quotes credited by `quote_holders`. Validator, prompts and retrieval as Exp 5; every model call
+was cached, so the answers differ only by the rule. Report:
+`bench/results/20261231-194601_agent_exp6_salvage.md`.
+
+| metric | Exp 4 (off) | Exp 5 (on) | **Exp 6 (on + salvage)** | MVP bar |
+|---|---|---|---|---|
+| quotes verbatim | 0.760 | 1.000 | **1.000** (60) | 1.0 |
+| attribution (quotes) | 0.988 (40) | 1.000 (39) | **1.000** (39) | >= 0.95 |
+| citation hit | 0.925 | 0.850 | **0.912** [0.850, 0.975] | >= 0.85 |
+| citation precision | 0.896 | 0.898 | 0.901 | - |
+| false abstentions (of 80) | 4 | 9 | **5** | - |
+| judge correctness | 0.925 | 0.831 | **0.906** | - |
+| judge faithfulness | 0.941 | 0.979 | 0.953 | - |
+| abstention on unanswerable | 1.000 | 1.000 | 1.000 | >= 0.8 |
+
+Statuses: 39 passed, 36 repaired, 1 failed, 14 skipped. Issues still open after the repair: 27 V3,
+2 V4, 1 V5. **16 questions kept a claim whose quote was removed**; 4 of Exp 5's 5 failures came
+back (`pod_badshah_not_dating`, `golden_visa_cost`, `memory_price_rise`, `token_elasticity`) and
+so did `cerebras_concentration`'s citation. Faithfulness gives back part of Exp 5's gain (0.979 ->
+0.953): a claim without a quote is a paraphrase the judge reads against the excerpt, and some are
+looser. It stays above Exp 4.
+
+**The one still failing, `ai_factory_cost`:** the draft credited the speaker `"unknown"` (it
+copied the `[unknown]` tag of a solo video's lines instead of returning null), so V5 fired next to
+V3 and the claim couldn't be salvaged. Fixed in the agent: `"unknown"` / `"none"` / `"null"` as
+a speaker now means no credit (`NO_SPEAKER`). Not re-run; it should turn this one into a salvage.
+
+**What I read from it:** every bar is met with margin except faithfulness, which is unbarred;
+the validator guarantees quotes and credits, and the salvage keeps the right timestamps. 27 V3
+issues after the repair say the draft still paraphrases inside quote marks too often; a prompt
+change (quote less, copy exactly) is the next lever if quotes matter on cards, but it is not
+needed for the MVP bar.
+
+**Decision:** keep validation on (`answer_validation = auto`, the validator is written) with the
+salvage rule. Remaining misses: the same 4 false abstentions as Exp 4 (2 Arora podcast questions,
+2 solo videos lost to the reranker in retrieval Exp 2) and 2 citation misses on solo videos.
 
 ## Caveats
 

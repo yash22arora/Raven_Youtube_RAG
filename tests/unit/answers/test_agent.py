@@ -157,9 +157,9 @@ def test_unknown_credited_name_is_not_shown():
     assert r.citations[0].speaker is None
 
 
-def test_auto_validation_is_skipped_while_the_validator_is_not_written():
+def test_auto_validation_uses_the_validator_once_it_is_written():
     r, *_ = run(FakeModel(drafts=[good_claims()]), validation="auto")
-    assert r.status == "answered" and r.validation.status == "skipped"
+    assert r.status == "answered" and r.validation.status == "passed"
 
 
 def test_on_validation_raises_until_implemented(monkeypatch):
@@ -172,12 +172,13 @@ def _raises(*a, **k):
     raise NotImplementedError
 
 
-def verdicts(claims, failing=()):
+def verdicts(claims, failing=(), code="V3"):
+    detail = {"V3": "quote not found", "V4": "quote sits in lines said by Raj Shamani"}[code]
     return [
         validator.ClaimVerdict(
             c.id,
             c.id not in failing,
-            [validator.Issue("V3", "quote not found")] if c.id in failing else [],
+            [validator.Issue(code, detail)] if c.id in failing else [],
         )
         for c in claims
     ]
@@ -218,7 +219,9 @@ def test_claims_still_failing_after_the_repair_are_dropped(monkeypatch):
 
 def test_everything_failing_abstains_with_validation_failed(monkeypatch):
     monkeypatch.setattr(
-        validator, "validate", lambda claims, ev, tolerance=2.0: verdicts(claims, failing={1, 2})
+        validator,
+        "validate",
+        lambda claims, ev, tolerance=2.0: verdicts(claims, failing={1, 2}, code="V4"),
     )
     r, *_ = run(FakeModel(drafts=[good_claims(), good_claims()]), validation="on")
     assert r.status == "abstained" and r.answer == ABSTAIN_TEXT and r.citations == []
@@ -271,3 +274,77 @@ def test_a_plan_without_searches_falls_back_to_the_question():
     r, tools, _ = run(FakeModel(plan={}, drafts=[good_claims()]))
     assert tools.searches[0][0] == "Does checking my CIBIL score lower it?"
     assert r.status == "answered"
+
+
+def test_a_quote_that_is_not_word_for_word_loses_the_quote_not_the_claim(monkeypatch):
+    """Claim 2 fails only V3, before and after the repair: it stays, without the quote and
+    without the speaker credit the quote carried; the card names whoever holds the lines."""
+    monkeypatch.setattr(
+        validator, "validate", lambda claims, ev, tolerance=2.0: verdicts(claims, failing={2})
+    )
+    r, *_ = run(FakeModel(drafts=[good_claims(), good_claims()]), validation="on")
+    assert r.status == "answered" and [c.id for c in r.claims] == [1, 2]
+    second = r.citations[1]
+    assert second.quote is None and second.speaker.name == BHAVESH  # 929-935 s is all Bhavesh
+    assert r.validation.status == "repaired"
+    assert r.validation.issues[0].detail.endswith("(quote removed, claim kept)")
+
+
+def test_someone_elses_words_still_drop_the_claim(monkeypatch):
+    monkeypatch.setattr(
+        validator,
+        "validate",
+        lambda claims, ev, tolerance=2.0: verdicts(claims, failing={2}, code="V4"),
+    )
+    r, *_ = run(FakeModel(drafts=[good_claims(), good_claims()]), validation="on")
+    assert [c.id for c in r.claims] == [1] and r.validation.status == "repaired"
+
+
+def test_an_uncredited_quote_is_credited_to_whoever_said_it_not_the_span_majority():
+    """910-935 s is mostly Bhavesh, but the quoted words are Raj's question (913.6-916.7)."""
+    d = draft(
+        {
+            "text": "Raj asked whether it affects the score.",
+            "citations": [
+                {
+                    "evidence": 1,
+                    "start": 910.0,
+                    "end": 935.0,
+                    "speaker": None,
+                    "quote": "So it doesn't affect my credit score at all, right?",
+                }
+            ],
+        }
+    )
+    r, *_ = run(FakeModel(drafts=[d]))
+    assert r.citations[0].speaker.name == RAJ
+
+
+def test_an_uncredited_quote_across_two_speakers_names_nobody():
+    d = draft(
+        {
+            "text": "x",
+            "citations": [
+                {
+                    "evidence": 1,
+                    "start": 910.0,
+                    "end": 935.0,
+                    "speaker": None,
+                    "quote": "at all, right? No, it doesn't.",
+                }
+            ],
+        }
+    )
+    r, *_ = run(FakeModel(drafts=[d]))
+    assert r.citations[0].speaker is None
+
+
+def test_a_copied_unknown_tag_is_no_credit_not_a_name():
+    d = draft(
+        {
+            "text": "y",
+            "citations": [{"evidence": 1, "start": 920.0, "end": 934.0, "speaker": "unknown"}],
+        }
+    )
+    r, *_ = run(FakeModel(drafts=[d]))
+    assert r.claims and r.citations[0].speaker.name == BHAVESH  # the span's holder, as uncredited

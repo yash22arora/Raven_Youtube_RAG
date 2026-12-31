@@ -87,7 +87,7 @@ flowchart TD
     DB -.-> BROLE
 
     %% ---------- Phase 3: retrieval ----------
-    subgraph P3["Phase 3 - Retrieval agent (built; validator body = Yash)"]
+    subgraph P3["Phase 3 - Retrieval agent (built; MVP bars met, agent Exp 6)"]
         direction TB
         Q["user question<br/>raven ask / POST /ask / GET /ask/stream (SSE)"]
         AGENT["LangGraph agent (answers.agent)<br/>plan -> act (max 6 tool calls) -> draft -> validate -> repair once -> answer | abstain<br/>gpt-4.1-mini, claims + citations as JSON, cost guard $0.01"]
@@ -95,7 +95,7 @@ flowchart TD
         T2["get_exchange(video, t)<br/>the question / answer around a moment<br/>(stored exchanges are host-labeled: a guest's question<br/>to the host shows the host as asker)"]
         T3["get_context(video, start, end, pad)<br/>render_passage: [Name] lines, cross-talk inline"]
         T4["get_turns(video, speaker)"]
-        VAL["citation validator V1-V6<br/>TODO(yash): answers.validate<br/>(until then validation = skipped)"]:::next
+        VAL["citation validator V1-V6 (answers.validate, by Yash)<br/>after one repair: failing claims dropped,<br/>except quote-only (V3) failures: claim kept without the quote"]
         FILT["search filters: role, topic, channel, date (3c)"]:::planned
         TRACE["traces per run: plan, tool calls, cost (3h)"]:::planned
         Q --> AGENT
@@ -142,7 +142,7 @@ flowchart TD
 | Structure | `speakers.turns`, `speakers.exchanges`, `speakers.questions` (candidates, rule / LLM labels), `llm` | `exchanges` (+ `source`, `confidence`), `llm_cache`, chunk `speakers` |
 | Embeddings | `embeddings`, `bench.runner` | `transcript_chunks.embedding`, `embedding_cache` |
 | Retrieval | `retrieval.legs` (speaker pre-filter), `retrieval.fusion`, `retrieval.dedupe`, `retrieval.rerank`, `retrieval.search`, `retrieval.tools` | ranked hits, `get_exchange` / `get_context` / `get_turns` results |
-| Answers | `answers.agent` (LangGraph), `answers.prompts`, `answers.validate` (TODO(yash)), `answers.evidence`, `api.*` | `AskResponse` (claims, citations, validation, usage), SSE stream |
+| Answers | `answers.agent` (LangGraph), `answers.prompts`, `answers.validate` (Yash), `answers.evidence`, `api.*` | `AskResponse` (claims, citations, validation, usage), SSE stream |
 | UI | `web/` (Vite + React + TypeScript, Tailwind, shadcn/ui, TanStack Query, MSW mocks) | the ask / answer / episode screens over `/ask/stream` and `/videos` |
 | Evaluation | `bench.metrics`, `bench.runner`, `bench.retrieval`, `bench.answers`, `bench.diarization`, `bench.question_turns` | `bench/results/*`, `docs/experiments/*` |
 

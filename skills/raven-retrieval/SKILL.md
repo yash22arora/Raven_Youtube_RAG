@@ -80,8 +80,10 @@ CORS allows `http://localhost:5173`. Shapes: `src/raven/api/schemas.py`; example
 
 `validate()` in `src/raven/answers/validate.py` is `TODO(yash)`; the guide is
 `docs/guides/phase-3.md`; `uv run pytest -m todo_yash -q` runs his tests (they fail until it is
-written). Do not implement it for him. Once it passes, re-run `bench answers --validate on` and
-compare with the `off` baseline.
+written). Written by Yash on 31 Dec (agent Exp 5). After the one repair, the agent drops claims that still
+fail, except a claim failing only V3 (quote not word for word): it keeps the claim and citation
+without the quote (`SALVAGE_CODES` in `answers/agent.py`). `bench answers` JSON rows carry
+`validation_issues` (claim, code, detail) for every question.
 
 ## Costs and limits
 
