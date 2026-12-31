@@ -36,6 +36,12 @@ description: Run and interpret Raven's chunking benchmark (golden time-range que
 6. Log it in `docs/experiments/chunking.md` as the next "Exp N" (setup, table, by-type table,
    bootstrap, what I read from it, decision, caveats). Log only runs Yash ran himself.
 
+## Retrieval and answer benchmarks (Phase 3)
+
+`bench retrieval` (retrieval methods across all videos) and `bench answers` (the agent's answers)
+use the same golden questions; their runbook is the `raven-retrieval` skill, logs are
+`docs/experiments/retrieval.md` and `docs/experiments/agent.md`.
+
 ## Fair comparison
 
 Chunkers make different-sized chunks, so `hit@k`/`MRR` flatter small chunks and `coverage@k`

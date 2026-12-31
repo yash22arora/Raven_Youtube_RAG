@@ -27,3 +27,6 @@ node_modules/
 
 # Benchmark results: JSON stays local, markdown reports can be committed
 bench/results/*.json
+
+# Generated data: caches, diarization output, turn exports, clips
+data/

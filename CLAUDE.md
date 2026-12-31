@@ -40,7 +40,7 @@ chunking and retrieval in depth, so these rules matter more than speed.
 ## Skills: runbooks for repeatable tasks (keep them current)
 
 `skills/` (linked as `.claude/skills` so Claude Code loads them) holds one folder per repeatable process (`SKILL.md` + `scripts/` + `references/`):
-`raven-setup`, `raven-ingest`, `raven-speakers`, `raven-chunk-benchmark`, `raven-db-queries`,
+`raven-setup`, `raven-ingest`, `raven-speakers`, `raven-chunk-benchmark`, `raven-retrieval`, `raven-db-queries`,
 `raven-dev-workflow`. Use them instead of re-deriving commands.
 
 **Always update them in the same change** whenever a CLI command, option, default or output, a

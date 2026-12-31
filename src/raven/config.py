@@ -24,6 +24,20 @@ class Settings(BaseSettings):
     # it after diarize/naming, so the default stays free and offline; use the CLI for llm.
     question_labeler: str = "host"
 
+    # Phase 3a: how search combines its legs (raven.retrieval.search: dense, bm25, rrf, wrrf:<w>,
+    # split:<n>, each optionally +dedupe). Exp 1 / Exp 2 in docs/experiments/retrieval.md.
+    retrieval_method: str = "dense+dedupe+rerank"
+    dedupe_threshold: float = 0.2
+    rerank_words: int = 90  # words of each candidate shown to the reranker (Exp 2)
+    evidence_pad_seconds: float = 15.0  # extra transcript read around each hit (agent)
+
+    # Phase 3e: the answering agent (raven.answers.agent). answer_validation: "off" = skip the
+    # citation validator, "on" = run it (NotImplementedError is an error), "auto" = run it, but
+    # when it is not implemented yet mark the answer "skipped" and carry on.
+    answer_model: str = "gpt-4.1-mini"
+    answer_validation: str = "auto"
+    answer_max_cost_usd: float = 0.01  # abstain when one question has cost more than this
+
     # Phase 2: Hugging Face token for the pyannote models (optional until you diarize)
     hf_token: str = ""
     audio_dir: str = "data/audio"

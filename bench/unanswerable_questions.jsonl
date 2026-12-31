@@ -1,0 +1,12 @@
+// Unanswerable questions (Phase 3f): plausible for these channels, but the topic is absent from the ingested videos.
+// Each key term was checked with a full-text count over every chunk (0 matches) and with `search` (top hits are about something else). Written 30 Dec 2026; for Yash's review.
+{"id": "una_musk_dogecoin", "question": "What did Elon Musk say about Dogecoin?", "notes": "dogecoin: 0 chunk matches", "speaker": "Elon Musk"}
+{"id": "una_kamath_ethereum", "question": "What did Nikhil Kamath say about Ethereum and smart contracts?", "notes": "ethereum: 0 matches", "speaker": "Nikhil Kamath"}
+{"id": "una_nps_pension", "question": "What was said about the National Pension System (NPS) as a retirement option?", "notes": "nps, pension: 0 matches"}
+{"id": "una_sebi_smallcap", "question": "What did Akshat Shrivastava say about how SEBI regulates small-cap mutual funds?", "notes": "sebi: 0 matches"}
+{"id": "una_ratan_tata", "question": "What did the guests say about Ratan Tata's investing philosophy?", "notes": "ratan: 0 matches"}
+{"id": "una_gold_etf", "question": "Should I buy gold ETFs or physical gold, according to Akshat Shrivastava?", "notes": "gold etf: 0 matches (gold appears, but not as ETFs)", "speaker": "Akshat Shrivastava"}
+{"id": "una_elss_80c", "question": "Which ELSS funds should I use to save tax under Section 80C?", "notes": "elss, ppf: 0 matches"}
+{"id": "una_byjus", "question": "What caused the collapse of Byju's, according to the guests?", "notes": "byju: 0 matches"}
+{"id": "una_student_loan", "question": "What did Bhavesh Jain say about student loan debt in the US?", "notes": "student loan: 0 matches", "speaker": "Bhavesh Jain"}
+{"id": "una_disney_streaming", "question": "What did Disney's CEO say about streaming subscriptions?", "notes": "disney: 0 matches"}
