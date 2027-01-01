@@ -45,11 +45,15 @@ export function AdminPage() {
             <ShieldCheck className="text-primary size-5" aria-hidden /> Admin mode is on
           </p>
           <p className="text-muted-foreground text-sm text-pretty">
-            Episodes with voices that still need a name show a &ldquo;Who is this?&rdquo; button.
-            Visitors never see it.
+            Episodes with voices that still need a name show a &ldquo;Who is this?&rdquo; button,
+            and names the pipeline applied show a &ldquo;Confirm names&rdquo; button. Visitors never
+            see them.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button asChild className="rounded-full">
+              <Link to="/admin/review">Review names</Link>
+            </Button>
+            <Button asChild variant="outline">
               <Link to="/">Go to the library</Link>
             </Button>
             <Button variant="outline" onClick={() => setAdminToken(null)}>

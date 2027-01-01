@@ -8,6 +8,7 @@ import { BriefSection } from '@/components/BriefSection'
 import { AttributionBadge } from '@/components/AttributionBadge'
 import { ErrorState } from '@/components/ErrorState'
 import { PersonAvatar } from '@/components/PersonAvatar'
+import { ConfirmNamesDialog } from '@/components/ConfirmNamesDialog'
 import { SpeakerCheckFlow } from '@/components/SpeakerCheckFlow'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -33,6 +34,7 @@ function EpisodeView() {
   const [params] = useSearchParams()
   // A link from the job page (?check) opens the speaker check straight away.
   const [checking, setChecking] = useState(() => params.has('check'))
+  const [confirming, setConfirming] = useState(false)
 
   useEffect(() => {
     if (videoId) show(videoId, 0)
@@ -151,6 +153,23 @@ function EpisodeView() {
                 </Button>
               </div>
             )}
+            {admin && (v.unconfirmed_voices ?? 0) > 0 && (
+              <div className="bg-muted flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5">
+                <p className="text-sm">
+                  {v.unconfirmed_voices === 1
+                    ? '1 name to confirm'
+                    : `${v.unconfirmed_voices} names to confirm`}
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="rounded-full"
+                  onClick={() => setConfirming(true)}
+                >
+                  Confirm names
+                </Button>
+              </div>
+            )}
           </section>
 
           <section aria-labelledby="chapters-h" className="space-y-3">
@@ -183,6 +202,13 @@ function EpisodeView() {
           </section>
         </div>
       </div>
+      {admin && (
+        <ConfirmNamesDialog
+          videoId={v.video_id}
+          open={confirming}
+          onClose={() => setConfirming(false)}
+        />
+      )}
       {admin && (
         <SpeakerCheckFlow
           videoId={v.video_id}

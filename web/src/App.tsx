@@ -11,6 +11,7 @@ import { HomePage } from '@/pages/HomePage'
 import { HowItWorksPage } from '@/pages/HowItWorksPage'
 import { JobPage } from '@/pages/JobPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { ReviewPage } from '@/pages/ReviewPage'
 import { SpeakerCheckPage } from '@/pages/SpeakerCheckPage'
 
 export default function App() {
@@ -27,6 +28,7 @@ export default function App() {
                 <Route path="episodes/:videoId" element={<EpisodePage />} />
                 <Route path="jobs/:jobId" element={<JobPage />} />
                 <Route path="admin" element={<AdminPage />} />
+                <Route path="admin/review" element={<ReviewPage />} />
                 {import.meta.env.DEV && (
                   <Route path="dev/speaker-check" element={<SpeakerCheckPage />} />
                 )}

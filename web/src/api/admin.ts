@@ -1,7 +1,7 @@
 import { toast } from 'sonner'
 import { getAdminToken, setAdminToken } from '@/lib/admin'
 import { API_URL, ApiError } from './client'
-import type { VoicesView } from './types'
+import type { Review, VoicesView } from './types'
 
 /** Calls under `/admin` are the only ones that carry the token. */
 async function adminFetch<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
@@ -48,4 +48,13 @@ export const postVoiceName = (
   adminFetch<VoicesView>(
     `/videos/${encodeURIComponent(videoId)}/voices/${encodeURIComponent(label)}`,
     { method: 'POST', body: JSON.stringify(body) },
+  )
+
+export const fetchReview = () => adminFetch<Review>('/review')
+
+/** The probable name is right (verified) or wrong (back to unknown). Both return the new view. */
+export const postVoiceVerdict = (videoId: string, label: string, verdict: 'confirm' | 'reject') =>
+  adminFetch<VoicesView>(
+    `/videos/${encodeURIComponent(videoId)}/voices/${encodeURIComponent(label)}/${verdict}`,
+    { method: 'POST' },
   )

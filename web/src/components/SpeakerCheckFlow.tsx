@@ -1,12 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { ApiError } from '@/api/client'
 import { SpeakerCheckModal } from '@/components/SpeakerCheckModal'
-import { useNameVoice, useVoices } from '@/hooks/useAdmin'
-
-/** The brief is rebuilt in the background after a name; it is ready about this long after. */
-export const BRIEF_REBUILD_MS = 30_000
+import { refreshBriefLater, useNameVoice, useVoices } from '@/hooks/useAdmin'
 
 interface Props {
   videoId: string
@@ -23,7 +20,6 @@ export function SpeakerCheckFlow({ videoId, videoTitle, open, onClose }: Props) 
   const [skipped, setSkipped] = useState<string[]>([])
   const [saved, setSaved] = useState(0)
   const [conflict, setConflict] = useState<string | null>(null)
-  const rebuild = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const queue = (data?.voices ?? []).filter((v) => !skipped.includes(v.label))
   const voice = queue[0]
@@ -32,12 +28,7 @@ export function SpeakerCheckFlow({ videoId, videoTitle, open, onClose }: Props) 
   const finish = (savedCount: number) => {
     if (savedCount > 0) {
       toast.success('Saved. The summary is being rebuilt.')
-      if (rebuild.current) clearTimeout(rebuild.current)
-      // The rebuilt brief lands after about half a minute: look once more then.
-      rebuild.current = setTimeout(
-        () => void qc.invalidateQueries({ queryKey: ['video', videoId] }),
-        BRIEF_REBUILD_MS,
-      )
+      refreshBriefLater(qc, videoId)
     }
     setSaved(0)
     setSkipped([])

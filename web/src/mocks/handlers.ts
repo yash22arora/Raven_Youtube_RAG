@@ -5,7 +5,7 @@ import answered from './fixtures/ask-answered.json'
 import abstained from './fixtures/ask-abstained.json'
 import videos from './fixtures/videos.json'
 import videoDetail from './fixtures/video-detail.json'
-import { adminHandlers, unnamedVoices } from './admin'
+import { adminHandlers, unconfirmedVoices, unnamedVoices } from './admin'
 import { ingestHandlers } from './ingest'
 import { limitsHandlers, refused, spendQuestion } from './limits'
 
@@ -43,6 +43,7 @@ export const handlers = [
     return HttpResponse.json({
       ...(detail.video_id === found.video_id ? detail : { ...found, chapters: [] }),
       unnamed_voices: unnamedVoices(found.video_id),
+      unconfirmed_voices: unconfirmedVoices(found.video_id),
     })
   }),
 

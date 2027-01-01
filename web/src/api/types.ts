@@ -105,6 +105,8 @@ export interface VideoDetail extends VideoSummary {
   brief?: EpisodeBrief | null
   /** Voices still unknown that speak enough to ask about (the admin's "Who is this?"). */
   unnamed_voices?: number
+  /** Names the pipeline applied on its own that the admin has not confirmed yet. */
+  unconfirmed_voices?: number
 }
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'rejected'
@@ -193,4 +195,29 @@ export interface VoicesView {
   /** Already on a voice of this video. */
   named: string[]
   voices: VoiceToCheck[]
+  /** Named by the pipeline: confirm or reject. */
+  probable?: ProbableVoice[]
+}
+
+/** A name applied without a person: Confirm makes it verified, Wrong sends it back to unknown. */
+export interface ProbableVoice {
+  label: string
+  name: string
+  /** `voice`: a saved voice profile matched. `llm`: a guess the pipeline was sure of. */
+  method: 'voice' | 'llm' | null
+  confidence: number | null
+  reason: string | null
+  seconds: number
+  clip: { start: number; end: number } | null
+}
+
+export interface ReviewItem extends ProbableVoice {
+  video_id: string
+  title: string
+}
+
+/** Everything waiting for the admin, across episodes. */
+export interface Review {
+  probable: ReviewItem[]
+  unnamed: { video_id: string; title: string; voices: number }[]
 }

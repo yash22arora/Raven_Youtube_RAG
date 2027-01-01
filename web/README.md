@@ -45,6 +45,8 @@ forces yarn otherwise; Corepack downloads the pinned version).
   Admin (`/admin`, typed by hand, no link): the token is checked against `GET /admin/check`, kept in
   `localStorage` (`raven-admin-token`) and sent as `X-Admin-Token` on `/admin/...` calls only. In
   admin mode an episode with `unnamed_voices` shows "Who is this?" (the speaker check, one voice at
-  a time), and a finished job links to it. Mock mode: the token is `letmein`.
+  a time), and a finished job links to it. An episode with `unconfirmed_voices` shows "Confirm names"
+  (the names the pipeline applied, each Confirm or Wrong). `/admin/review` lists those across all
+  episodes, plus the episodes with voices still to name. Mock mode: the token is `letmein`.
   `/dev/speaker-check` (dev only): the modal with fixture data.
 - Theme tokens live in `src/index.css` (light/dark; one accent, the `--primary` indigo).
