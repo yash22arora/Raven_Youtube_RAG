@@ -92,6 +92,9 @@ class Video(Base):
     # Where the chapters came from: 'description', 'youtube' (yt-dlp), 'none' (YouTube was asked
     # and has none) or NULL (YouTube not asked yet).
     chapters_source: Mapped[str | None] = mapped_column(String(16))
+    # People the title / description / chapters name (the speaker check's choices); null = not
+    # worked out yet (raven.speakers.pipeline.suggest_voices)
+    people_mentioned: Mapped[list[str] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     channel: Mapped[Channel] = relationship(back_populates="videos")
@@ -193,6 +196,10 @@ class VideoSpeaker(Base):
     role: Mapped[str | None] = mapped_column(String(16))
     role_confidence: Mapped[float | None] = mapped_column(Float)
     role_signal: Mapped[str | None] = mapped_column(String(16))
+    # For a voice still unknown: who it probably is and why. Only ever shown to the admin in the
+    # speaker check (never applied, never in answers); cleared once the voice is named.
+    suggested_name: Mapped[str | None] = mapped_column(String(200))
+    suggestion_reason: Mapped[str | None] = mapped_column(Text)
 
     person: Mapped[Person | None] = relationship()
 

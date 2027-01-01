@@ -39,6 +39,12 @@ GET  /ingest/{job_id}    -> IngestJob (404 if unknown)
 GET  /ingest/{job_id}/events                                          (server-sent events)
 GET  /limits             -> {enabled, questions_per_day, questions_left, new_videos_per_day,
                              new_videos_left, resting, resets_at}
+
+Admin only (header X-Admin-Token; 401 wrong / missing, 503 when the server has no ADMIN_TOKEN):
+GET  /admin/check                              -> {admin: true}
+GET  /admin/videos/{video_id}/voices           -> VoicesView
+POST /admin/videos/{video_id}/voices/{label}   {name, same_person?: bool} -> VoicesView
+                                               (400 bad label, 409 name already on a voice)
 ```
 
 ### AskResponse
@@ -144,6 +150,31 @@ together: 5 new videos a day and a **$1 daily budget**. The day resets at midnig
   disable the add-a-video box when `new_videos_left` is 0. `enabled: false` means no limits
   (local development, `RATE_LIMITS_ENABLED=false`).
 
+### The speaker check (admin)
+
+Voices the pipeline couldn't name stay "unknown" (a wrong name is worse than none). The admin
+listens to a short clip and names them from the UI. `VideoDetail.unnamed_voices` (public) is how
+many voices are still waiting, so the episode page knows when to offer "Who is this?".
+
+```
+VoicesView   {video_id, title, people: [str], named: [str], voices: [VoiceToCheck]}
+VoiceToCheck {label: "SPEAKER_00", seconds, share: 0-1, clip: {start, end} | null,
+              suggested_name | null, reason | null}
+```
+
+- `voices`: unknown voices that speak at least 20 s, longest first. `clip` is a few seconds of
+  only that voice: play it with the YouTube player (`start` / `end` in seconds); the audio itself
+  isn't kept.
+- `suggested_name` + `reason`: the pipeline's best guess, for the admin to confirm or correct.
+  Never shown to the public, never used in answers. `people`: everyone the title, description
+  and chapters name (the other choices); `named`: people already on a voice of this video.
+- The first open of an older video works the guesses out (one LLM call, a few seconds).
+- `POST` names the voice `verified`: the person's voice profile is saved (so later videos name
+  them automatically), chunks and exchanges are re-tagged, and the episode's brief is rebuilt in
+  the background (about half a minute). It returns the new VoicesView. A name already on
+  another voice is a 409; if pyannote split one person into two voices, send it again with
+  `same_person: true`. "Not sure" = don't send anything.
+
 ### Traces
 
 Every `/ask` and `/ask/stream` question is stored as a trace (`traces` table; see
@@ -160,3 +191,4 @@ never the IP itself.
   (add a video, with live pipeline progress); `started_at` on the job and on the running step.
 - 1 Jan 2027: rate limits: 429 / 503 `{detail, retry_at}` on `/ask`, `/ask/stream`, `/ingest`;
   `GET /limits`.
+- 1 Jan 2027: the speaker check: `/admin/...` (X-Admin-Token) and `VideoDetail.unnamed_voices`.

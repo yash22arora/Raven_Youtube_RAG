@@ -37,6 +37,10 @@ committed: parallel brief calls (6 at a time) and the rate limits (`raven.limits
 `GET /limits`). 808 tests pass. Next: measure the brief on the next real job; then the deploy
 shortlist (L3) and Yash's hosting decisions.
 
+**Later, 1 Jan:** Run 2 logged (brief 29 s through the UI). Built the speaker check (naming unknown
+voices from the UI, admin only, `ADMIN_TOKEN`): migration 0012, stored guesses, clips, `/admin`
+endpoints, `unnamed_voices`; 820 tests pass. UI: handoff section 6 (web agent).
+
 ## 31 Dec, late: L2 traces built; brief quotes trimmed, not dropped
 
 **Briefs (Exp 2 in `docs/experiments/briefs.md`):** `brief_v2` questions now cover what the
@@ -114,8 +118,8 @@ failed as intended (your validator tests, `NotImplementedError`). Baseline at th
 - Quotes verbatim 0.73: not tuned further on purpose (I stopped after 3 runs once the other bars
   were met; see Exp 3).
 - 3c's full filters (role, topic, channel, date) and 3h traces: after the MVP, as planned.
-- The speaker-check UI modal needs a write path (`set_speaker_names` endpoint): not in the
-  contract; agent B can only mock it.
+- The speaker-check UI modal needed a write path: built (`/admin/...`, 1 Jan 2027) and wired
+  in `web/` (admin mode at `/admin`, "Who is this?" on the episode page).
 - `skills/raven-retrieval` is new; `raven-chunk-benchmark` points to it. I did not add a
   `scripts/` wrapper for it (the commands are one-liners in `SKILL.md`).
 

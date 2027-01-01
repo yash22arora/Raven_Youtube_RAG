@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 from sse_starlette.sse import EventSourceResponse
 
 from raven import __version__, jobs
+from raven.api.admin import router as admin_router
 from raven.api.deps import Answerer, get_answerer
 from raven.api.schemas import (
     AskRequest,
@@ -47,6 +48,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(admin_router)  # the speaker check (needs X-Admin-Token)
 
 SessionDep = Annotated[Session, Depends(get_session)]
 
@@ -271,11 +274,14 @@ def get_video(video_id: str, session: SessionDep) -> VideoDetail:
         Chapter(start=float(c["start"]), title=str(c["title"])) for c in (video.chapters or [])
     ]
     brief = _brief(session.get(EpisodeBriefRow, video.id), video.youtube_video_id)
+    from raven.speakers.pipeline import voices_to_check
+
     return VideoDetail(
         **_summary(video, rows, diarized),
         has_brief=brief is not None,
         chapters=chapters,
         brief=brief,
+        unnamed_voices=len(voices_to_check(session, video)) if diarized else 0,
     )
 
 

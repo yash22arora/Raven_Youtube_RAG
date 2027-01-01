@@ -225,6 +225,18 @@ sessions per read, ends after 15 min and `EventSource` reconnects). Contract and
 `docs/api.md`. **Next:** the UI (an "add a video" box, the stepper page, processing cards in the
 library).
 
+**Speaker check (1 Jan, Yash):** MCIfQhwsfpY (a clip with four guests in its description) left
+its main guest unknown: no line ties a name to the voice and he has no voice profile yet, so
+naming rightly didn't guess. Yash names voices from the UI instead of the CLI, **admin only**
+(`ADMIN_TOKEN`, `X-Admin-Token`): anyone else naming voices could poison voice profiles, which
+spread a name to every later episode. Built: migration 0012 (`suggested_name`,
+`suggestion_reason` on `video_speakers`; `videos.people_mentioned`); `auto-name` stores a guess
+for each unknown voice of 20 s or more (an unlinked LLM name, or one extra guess call limited to
+names in the metadata); `voice_clip` picks a few seconds of only that voice from its longest turn
+(played through YouTube; no audio is kept); `/admin/check`, `GET /admin/videos/{id}/voices`,
+`POST /admin/videos/{id}/voices/{label}` (verified, profile, re-tag, brief rebuilt in the
+background); `VideoDetail.unnamed_voices`. UI: handoff section 6.
+
 ### Observability: own traces vs Langfuse (1 Jan 2027)
 
 Our `traces` table stays either way: rate limits and the spend cap read it on every request, in

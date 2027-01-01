@@ -1,16 +1,16 @@
-# Schema reference (as of migration 0011)
+# Schema reference (as of migration 0012)
 
 | Table | Key columns |
 |---|---|
 | `channels` | id, youtube_channel_id, name, uploads_playlist_id, enabled |
-| `videos` | id, youtube_video_id, channel_id, title, description, published_at, duration_seconds, transcript_status (pending/fetched/unavailable/failed), chapters (JSONB), chapters_source (description/youtube/none/NULL) |
+| `videos` | id, youtube_video_id, channel_id, title, description, published_at, duration_seconds, transcript_status (pending/fetched/unavailable/failed), chapters (JSONB), chapters_source (description/youtube/none/NULL), people_mentioned (JSONB: people the title / description / chapters name, for the speaker check; NULL = not worked out) |
 | `transcripts` | video_id, language, is_generated, source, segments (JSONB: text, start, duration) |
 | `transcript_chunks` | video_id, chunker, chunk_index, text, context (embedded with text, never shown; turns_v1 only, else NULL), start_seconds, end_seconds, token_count, embedding vector(1536), topics text[], speakers text[], text_search tsvector ('simple') |
 | `exchanges` | video_id, start_seconds, end_seconds, question_start, question_end, asker, answerers text[], kind (qa / follow_up / leading / challenge), source (host / rules / llm), confidence, created_at; index (video_id, start_seconds); no link to chunks |
 | `llm_cache` | (model, prompt_hash) primary key, answer jsonb, created_at: every paid LLM answer (labels, plans, drafts, reranks, briefs) |
 | `embedding_cache` | model, text_sha256, embedding |
 | `diarizations` | video_id (unique), model, turns (JSONB: start, end, label) |
-| `video_speakers` | video_id, label, person_id, attribution (verified/probable/unknown), method (manual/llm/voice), confidence, embedding, speaking_seconds, role (host / guest / ...), role_confidence, role_signal |
+| `video_speakers` | video_id, label, person_id, attribution (verified/probable/unknown), method (manual/llm/voice), confidence, embedding, speaking_seconds, role (host / guest / ...), role_confidence, role_signal, suggested_name + suggestion_reason (the speaker check's guess for an unknown voice; admin-only, never applied) |
 | `channel_hosts` | (channel_id, person_id) primary key, role (default host), created_at: who hosts a channel (role rules) |
 | `people` | name (unique), voice_embedding, voice_samples |
 | `chunk_claims` | chunk_id, entity, ticker, stance, topic, claim, evidence_type (Phase 4) |

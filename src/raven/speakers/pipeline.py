@@ -62,7 +62,7 @@ from raven.speakers.exchanges import (
     pick_host,
     speaker_runs,
 )
-from raven.speakers.naming import LabelInfo, label_evidence, propose_names
+from raven.speakers.naming import LabelInfo, label_evidence, propose_names, suggest_names
 from raven.speakers.questions import (
     exchanges_from_labels,
     find_candidates,
@@ -826,12 +826,15 @@ def auto_name_videos(
             ev.links,
         )
         by_label = {r.label: r for r in unknown}
+        unlinked: dict[str, str] = {}
         for label, p in sorted(proposals.items()):
             if p.name in taken and p.method != "voice" and not is_role(p.name):
                 continue  # an LLM name already on another voice; a voice match may repeat (N5)
             report.named.append(
                 AutoNamed(video.youtube_video_id, label, p.name, p.method, p.confidence, p.linked)
             )
+            if apply and not p.linked:
+                unlinked[label] = p.name
             if apply and p.linked:
                 person = session.scalar(select(Person).where(Person.name == p.name))
                 if person is None:
@@ -847,4 +850,100 @@ def auto_name_videos(
             build_exchanges(session, video_ids=[video.id], merge_gap=merge_gap)
             refresh_turns_chunks(session, video.id)
             assign_video_roles(session, video_ids=[video.id], merge_gap=merge_gap)
+            if model is not None:  # what the speaker check will offer for the voices left
+                suggest_voices(session, video, model, unlinked, merge_gap)
+                session.commit()
     return report
+
+
+# ---------------------------------------------------------------------- the speaker check
+
+CHECK_MIN_SECONDS = 20.0  # a voice that speaks less than this isn't worth asking about
+CLIP_SECONDS = 8.0  # how much of a voice the check plays
+CLIP_LEAD_IN = 1.5  # skip the start of a turn (often the previous speaker trailing off)
+
+
+def voices_to_check(session: Session, video: Video) -> list[VideoSpeaker]:
+    """The voices still unknown that speak enough to ask about, longest first (never X1
+    non-speech labels)."""
+    diarization = session.scalar(select(Diarization).where(Diarization.video_id == video.id))
+    if diarization is None:
+        return []
+    noise = non_speech(session, diarization)
+    rows = session.scalars(select(VideoSpeaker).where(VideoSpeaker.video_id == video.id)).all()
+    return sorted(
+        (
+            r
+            for r in rows
+            if r.attribution == "unknown"
+            and r.label not in noise
+            and r.speaking_seconds >= CHECK_MIN_SECONDS
+        ),
+        key=lambda r: -r.speaking_seconds,
+    )
+
+
+def voice_clip(turns: Sequence[Turn], label: str) -> tuple[float, float] | None:
+    """A few seconds where only this voice speaks, from its longest turn: (start, end)."""
+    own = [t for t in turns if t.label == label]
+    if not own:
+        return None
+    best = max(own, key=lambda t: t.end - t.start)
+    length = best.end - best.start
+    if length <= CLIP_SECONDS + CLIP_LEAD_IN:
+        return round(best.start, 1), round(best.end, 1)
+    start = best.start + CLIP_LEAD_IN
+    return round(start, 1), round(start + CLIP_SECONDS, 1)
+
+
+def suggest_voices(
+    session: Session,
+    video: Video,
+    model: Callable[[str, str], dict],
+    unlinked: dict[str, str] | None = None,
+    merge_gap: float = MERGE_GAP_SECONDS,
+) -> dict[str, tuple[str, str]]:
+    """Store who each voice to check probably is (`suggested_name`, `suggestion_reason`) and the
+    people the metadata names (`videos.people_mentioned`). A name the naming step proposed but
+    couldn't tie to the voice (`unlinked`) is kept as the suggestion; the others get one extra
+    LLM guess. Nothing here names anyone: only the admin's confirmation does."""
+    unlinked = unlinked or {}
+    diarization = session.scalar(select(Diarization).where(Diarization.video_id == video.id))
+    rows = voices_to_check(session, video)
+    if diarization is None or not rows:
+        return {}  # nobody to ask about: no LLM call
+    taken = sorted(set(display_names(session, video.id).values()))
+    noise = non_speech(session, diarization)
+    ev = label_evidence(
+        _clean_transcript(session, video),
+        video_turns(diarization, merge_gap, drop=noise),
+        names=display_names(session, video.id),
+        chapters=video.chapters or [],
+    )
+    labels = [
+        LabelInfo(
+            r.label,
+            r.speaking_seconds,
+            r.embedding,
+            ev.excerpts.get(r.label, []),
+            ev.addressed.get(r.label, []),
+        )
+        for r in rows
+    ]
+    chapters = [c.get("title", "") for c in (video.chapters or [])]
+    people, guesses = suggest_names(
+        labels, video.title or "", video.description or "", chapters, model, ev.opening, taken
+    )
+    out: dict[str, tuple[str, str]] = {}
+    for r in rows:
+        if r.label in unlinked:
+            out[r.label] = (
+                unlinked[r.label],
+                "Named in the video's details, but nothing said in it ties the name to this voice.",
+            )
+        elif r.label in guesses:
+            out[r.label] = guesses[r.label]
+        r.suggested_name, r.suggestion_reason = out.get(r.label, (None, None))
+    video.people_mentioned = people
+    session.flush()
+    return out

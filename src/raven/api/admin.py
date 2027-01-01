@@ -1,0 +1,206 @@
+"""Admin-only endpoints: the speaker check (name a voice the pipeline left unknown).
+
+Every request needs the `X-Admin-Token` header equal to ADMIN_TOKEN; with no ADMIN_TOKEN set,
+admin is off (503). Only the admin can name voices: a verified name feeds that person's voice
+profile, so a wrong one would spread to every later episode with them.
+"""
+
+import hmac
+import logging
+import re
+from collections.abc import Callable
+from typing import Annotated
+
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from raven.config import get_settings
+from raven.db import get_engine, get_session
+from raven.models import Diarization, Video, VideoSpeaker
+
+log = logging.getLogger(__name__)
+LABEL = re.compile(r"SPEAKER_\d{1,3}")
+
+
+def require_admin(x_admin_token: Annotated[str | None, Header()] = None) -> None:
+    expected = get_settings().admin_token
+    if not expected:
+        raise HTTPException(503, "Admin is off: no ADMIN_TOKEN is set on the server.")
+    if not x_admin_token or not hmac.compare_digest(x_admin_token.encode(), expected.encode()):
+        raise HTTPException(401, "Wrong or missing admin token.")
+
+
+router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
+SessionDep = Annotated[Session, Depends(get_session)]
+
+
+# ---------------------------------------------------------------------- swappable work (tests)
+
+
+def _suggest(session: Session, video: Video) -> None:
+    """Work out the suggestions for a video processed before the speaker check existed."""
+    from raven.llm import DBCachedJSON, OpenAIJSON
+    from raven.speakers.pipeline import suggest_voices
+
+    suggest_voices(session, video, DBCachedJSON(OpenAIJSON(), session))
+
+
+def get_suggester() -> Callable[[Session, Video], None]:
+    return _suggest
+
+
+def _rebuild_brief(youtube_video_id: str) -> None:
+    """After a voice is named the brief's names are stale: rebuild it (runs after the response)."""
+    from raven.briefs.build import BriefBuilder, build_and_store, thread_safe_answerer
+    from raven.llm import DBCachedJSON, OpenAIJSON
+
+    sessions = sessionmaker(bind=get_engine(), expire_on_commit=False)
+    try:
+        with sessions() as session:
+            video = session.scalar(select(Video).where(Video.youtube_video_id == youtube_video_id))
+            if video is None:
+                return
+            model = DBCachedJSON(OpenAIJSON(get_settings().brief_model), session)
+            builder = BriefBuilder(model, thread_safe_answerer(sessions))
+            build_and_store(session, video, builder, redo=True)
+            session.commit()
+    except Exception:  # the name is saved either way; a stale brief can be rebuilt by hand
+        log.exception("brief rebuild after naming %s failed", youtube_video_id)
+
+
+def get_brief_rebuilder() -> Callable[[str], None]:
+    return _rebuild_brief
+
+
+# ---------------------------------------------------------------------- schemas
+
+
+class Clip(BaseModel):
+    start: float
+    end: float
+
+
+class VoiceToCheck(BaseModel):
+    label: str
+    seconds: float
+    share: float  # of all the speech in the video
+    clip: Clip | None  # a few seconds of only this voice (play it with the YouTube player)
+    suggested_name: str | None
+    reason: str | None
+
+
+class VoicesView(BaseModel):
+    video_id: str
+    title: str
+    people: list[str]  # named in the title / description / chapters
+    named: list[str]  # already on a voice of this video
+    voices: list[VoiceToCheck]
+
+
+class NameVoice(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    same_person: bool = False  # this name is already on another voice, and it's the same person
+
+
+# ---------------------------------------------------------------------- endpoints
+
+
+def _video(session: Session, video_id: str) -> Video:
+    video = session.scalar(select(Video).where(Video.youtube_video_id == video_id))
+    if video is None:
+        raise HTTPException(404, f"no video {video_id}")
+    return video
+
+
+def _view(session: Session, video: Video) -> VoicesView:
+    from raven.speakers.pipeline import (
+        display_names,
+        non_speech,
+        video_turns,
+        voice_clip,
+        voices_to_check,
+    )
+
+    rows = voices_to_check(session, video)
+    diarization = session.scalar(select(Diarization).where(Diarization.video_id == video.id))
+    turns = video_turns(diarization, drop=non_speech(session, diarization)) if diarization else []
+    total = sum(
+        r.speaking_seconds
+        for r in session.scalars(select(VideoSpeaker).where(VideoSpeaker.video_id == video.id))
+    )
+    voices = []
+    for r in rows:
+        clip = voice_clip(turns, r.label)
+        voices.append(
+            VoiceToCheck(
+                label=r.label,
+                seconds=round(r.speaking_seconds, 1),
+                share=round(r.speaking_seconds / total, 3) if total else 0.0,
+                clip=Clip(start=clip[0], end=clip[1]) if clip else None,
+                suggested_name=r.suggested_name,
+                reason=r.suggestion_reason,
+            )
+        )
+    return VoicesView(
+        video_id=video.youtube_video_id,
+        title=video.title or "",
+        people=list(video.people_mentioned or []),
+        named=sorted(set(display_names(session, video.id).values())),
+        voices=voices,
+    )
+
+
+@router.get("/check")
+def check() -> dict:
+    """200 if the token is right (the UI's admin mode checks it once)."""
+    return {"admin": True}
+
+
+@router.get("/videos/{video_id}/voices")
+def voices(
+    video_id: str,
+    session: SessionDep,
+    suggester: Annotated[Callable[[Session, Video], None], Depends(get_suggester)],
+) -> VoicesView:
+    """The voices still unknown that speak enough to ask about, with a clip and a suggestion."""
+    from raven.speakers.pipeline import voices_to_check
+
+    video = _video(session, video_id)
+    if video.people_mentioned is None and voices_to_check(session, video):
+        suggester(session, video)  # a video from before the speaker check: work them out once
+        session.commit()
+    return _view(session, video)
+
+
+@router.post("/videos/{video_id}/voices/{label}")
+def name_voice(
+    video_id: str,
+    label: str,
+    body: NameVoice,
+    session: SessionDep,
+    background: BackgroundTasks,
+    rebuild: Annotated[Callable[[str], None], Depends(get_brief_rebuilder)],
+) -> VoicesView:
+    """Name a voice after listening: `verified`, feeds the person's voice profile, re-tags the
+    chunks and exchanges; the brief is rebuilt in the background. 409 if the name is already on
+    another voice (send same_person: true if it is one person split in two)."""
+    from raven.speakers.pipeline import NamingError, set_speaker_names
+
+    if not LABEL.fullmatch(label):
+        raise HTTPException(400, "not a voice label")
+    video = _video(session, video_id)
+    try:
+        set_speaker_names(session, video_id, {label: body.name}, same_person=body.same_person)
+    except NamingError as exc:
+        status = 409 if "already on" in str(exc) else 400
+        raise HTTPException(status, str(exc)) from exc
+    row = session.scalar(
+        select(VideoSpeaker).where(VideoSpeaker.video_id == video.id, VideoSpeaker.label == label)
+    )
+    if row is not None:
+        row.suggested_name = row.suggestion_reason = None
+    session.commit()
+    background.add_task(rebuild, video_id)
+    return _view(session, video)

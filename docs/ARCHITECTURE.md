@@ -105,7 +105,7 @@ flowchart TD
     subgraph UI["web/ - React UI (built)"]
         direction TB
         WEB["Vite + React + Tailwind + shadcn/ui<br/>library, ask box, status line from the SSE stream,<br/>answer with citation chips -> source cards<br/>(speaker + attribution badge, quote, 'watch from 08:42'),<br/>YouTube player seeks to the moment, abstain state"]
-        SCHECK["speaker-check modal<br/>(UI only; needs a set-name endpoint)"]:::planned
+        SCHECK["speaker-check modal (admin mode, /admin)<br/>clip + proposed name -> POST /admin/videos/{id}/voices/{label}"]
     end
     WEB --> Q
 
@@ -116,10 +116,12 @@ flowchart TD
         TRACE["traces (L2, built)<br/>per question: plan, timed steps, searches, evidence,<br/>verdicts, tokens, cost, latency, hashed IP -> traces table; raven traces list / show / stats"]
         RATE["rate limits (L3, built)<br/>per hashed IP per day: 10 paid questions, 1 new video;<br/>$1 daily budget + 5 new videos for everyone; counted from traces,<br/>episode_briefs + ingest_jobs; 429 / 503 + GET /limits"]
         JOBS["add a video (L5; jobs, worker, API built; UI next)<br/>POST /ingest -> ingest_jobs row -> home worker on the Mac polls (outbound only),<br/>claims with SKIP LOCKED, runs check -> captions -> audio -> diarize -> name<br/>-> chunks + embeddings -> chapters -> brief; progress over SSE to a UI stepper; raven worker, raven jobs add / list / show"]:::next
+        CHECK["speaker check (admin)<br/>unknown voices: stored guess + a clip of only that voice;<br/>the admin names them in the UI -> verified, voice profile, brief rebuilt"]
         DEPLOY["live demo (L3)<br/>query side only: hosted Postgres + pgvector, API, web;<br/>ingestion stays on the Mac"]:::planned
         WRITE["write-ups (L4)<br/>README, case study, LinkedIn post, demo video, resume bullets"]:::planned
         TRACE --> RATE --> DEPLOY --> WRITE
         RATE --> JOBS
+        JOBS --> CHECK
     end
     DB --> BRIEF --> DB
     AGENT --> BRIEF

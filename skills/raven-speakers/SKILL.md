@@ -81,6 +81,16 @@ the stored exchanges' questions to their answers, whoever asked. So a manual re-
 after a rule change. Retrieval prefers `turns_v2` for diarized videos and `pause_v1` elsewhere
 (`raven.ingest.chunking.preferred`).
 
+## Naming voices from the UI (the speaker check)
+
+Voices the pipeline can't name stay `unknown`. `auto-name` also stores a guess for each unknown
+voice that speaks at least 20 s (`suggested_name`, `suggestion_reason`; never applied) and the
+people the title / description / chapters name (`videos.people_mentioned`). The admin (header
+`X-Admin-Token` = `ADMIN_TOKEN`) listens to a clip on the episode page and names the voice:
+`verified`, voice profile saved, chunks re-tagged, brief rebuilt. Prefer this over
+`speakers set-name`; the CLI is still there for batches. Contract: `docs/api.md`, "The speaker
+check (admin)".
+
 ## Rules that matter
 
 - **An unnamed voice is never shown as a name.** Chunks' `speakers` list only people whose label

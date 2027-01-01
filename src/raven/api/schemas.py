@@ -130,6 +130,8 @@ class EpisodeBrief(BaseModel):
 class VideoDetail(VideoSummary):
     chapters: list[Chapter]
     brief: EpisodeBrief | None = None  # added 31 Dec 2026 (changelog); None = not built yet
+    # voices still unknown that speak enough to ask about (the admin's "Who is this?"; 1 Jan 2027)
+    unnamed_voices: int = 0
 
 
 # ---------------------------------------------------------------------- add a video (L5)

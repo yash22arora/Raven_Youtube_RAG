@@ -401,3 +401,62 @@ def _voice_links(
             if total and sec / total >= CHAPTER_SHARE:
                 add(lab, _WORD.findall(ch.get("title", "")))
     return out
+
+
+# ---------------------------------------------------------------------- the speaker check
+
+SUGGEST_PROMPT = """You help a person check who is speaking in a YouTube video. Some voices \
+could not be named from the evidence. For each, give your best guess of who it most likely is \
+and one short reason, so the person can listen and confirm. This is a suggestion for a human, \
+never a fact.
+
+Rules: only guess names of people that appear in the title, description, chapters or opening \
+(never companies, brands or shows; never a name you only know from outside). A voice that \
+speaks most of a clip whose description introduces one guest is probably that guest; the \
+thumbnail-style title and the topic can point to the person they are about. If nothing points \
+to anyone, give null. Also list every person the title, description and chapters name.
+
+Answer with JSON only: {"people": ["<name>", ...], "voices": {"SPEAKER_xx": {"name": "<name>" \
+or null, "reason": "<one short sentence>"}, ...}}"""
+
+
+def suggest_names(
+    labels: Sequence[LabelInfo],
+    title: str,
+    description: str,
+    chapter_titles: Sequence[str],
+    model: Callable[[str, str], dict],
+    opening: str = "",
+    taken: Sequence[str] = (),
+) -> tuple[list[str], dict[str, tuple[str, str]]]:
+    """For the speaker check: (people the metadata names, label -> (guess, reason)). Every name
+    must appear in the title, description, chapters or opening (_grounded); names already on
+    another voice of the video aren't guessed again, and one guess names one voice."""
+    prompt = build_naming_prompt(labels, title, description, chapter_titles, opening)
+    if taken:
+        prompt += "\n\nAlready named in this video (not these): " + ", ".join(taken)
+    answer = model(SUGGEST_PROMPT, prompt)
+    answer = answer if isinstance(answer, dict) else {}
+    metadata = " ".join([title or "", (description or "")[:DESCRIPTION_CHARS], *chapter_titles])
+    evidence = " ".join([metadata, opening])
+    people: list[str] = []
+    for name in answer.get("people") or []:
+        name = name.strip() if isinstance(name, str) else ""
+        if name and _grounded(name, metadata) and name not in people:
+            people.append(name)
+    voices = answer.get("voices") if isinstance(answer.get("voices"), dict) else {}
+    guesses: dict[str, tuple[str, str]] = {}
+    used = {t.lower() for t in taken}
+    wanted = {x.label for x in labels}
+    for label, item in sorted(voices.items(), key=lambda kv: kv[0]):
+        if label not in wanted or not isinstance(item, dict):
+            continue
+        name, reason = item.get("name"), item.get("reason")
+        if not isinstance(name, str) or not name.strip() or is_role(name):
+            continue
+        name = name.strip()
+        if name.lower() in used or not _grounded(name, evidence):
+            continue
+        used.add(name.lower())
+        guesses[label] = (name, str(reason or "").strip()[:300])
+    return people, guesses
