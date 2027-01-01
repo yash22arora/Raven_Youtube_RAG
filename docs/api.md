@@ -165,7 +165,8 @@ VoiceToCheck {label: "SPEAKER_00", seconds, share: 0-1, clip: {start, end} | nul
 - `voices`: unknown voices that speak at least 20 s, longest first. `clip` is a few seconds of
   only that voice: play it with the YouTube player (`start` / `end` in seconds); the audio itself
   isn't kept.
-- `suggested_name` + `reason`: the pipeline's best guess, for the admin to confirm or correct.
+- `suggested_name` + `reason`: the pipeline's best guess, for the admin to confirm or correct
+  (a voice matching a saved profile first, else the LLM from what the voice says, not how long).
   Never shown to the public, never used in answers. `people`: everyone the title, description
   and chapters name (the other choices); `named`: people already on a voice of this video.
 - The first open of an older video works the guesses out (one LLM call, a few seconds).

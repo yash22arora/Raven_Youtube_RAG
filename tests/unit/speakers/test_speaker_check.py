@@ -39,6 +39,17 @@ def test_guesses_grounded_in_the_metadata_are_kept_with_their_reason():
     assert model.seen[0][0] == SUGGEST_PROMPT
 
 
+def test_the_prompt_leaves_out_how_long_a_voice_speaks_and_says_not_to_use_it():
+    model = model_saying({"voices": {}})
+    voices = [LabelInfo("SPEAKER_00", 591, None, ["I started Blueprint"], ["Tell us about it"])]
+    suggest_names(voices, TITLE, DESCRIPTION, [], model)
+    system, user = model.seen[0]
+    assert "SPEAKER_00:" in user and "591" not in user and "%" not in user
+    assert "- said: I started Blueprint" in user
+    assert "says nothing about who it is" in system
+    assert "speaks most" not in system
+
+
 def test_a_name_already_on_a_voice_or_guessed_twice_is_not_offered_again():
     model = model_saying(
         {

@@ -118,7 +118,10 @@ def build_naming_prompt(
     description: str,
     chapter_titles: Sequence[str],
     opening: str = "",
+    show_share: bool = True,
 ) -> str:
+    """The naming prompt. The speaker check leaves out how long each voice speaks
+    (`show_share=False`): duration says nothing about who a voice is."""
     total = sum(x.seconds for x in labels) or 1.0
     parts = [f"Title: {title}", f"Description: {(description or '')[:DESCRIPTION_CHARS]}"]
     if chapter_titles:
@@ -127,7 +130,12 @@ def build_naming_prompt(
         parts.append(f"\nOpening of the video:\n{opening}")
     parts.append("\nUnnamed voices:")
     for x in labels:
-        parts.append(f"\n{x.label} ({x.seconds:.0f} s, {x.seconds / total:.0%} of the unnamed):")
+        if show_share:
+            parts.append(
+                f"\n{x.label} ({x.seconds:.0f} s, {x.seconds / total:.0%} of the unnamed):"
+            )
+        else:
+            parts.append(f"\n{x.label}:")
         for line in list(x.excerpts)[:EXCERPTS_PER_LABEL]:
             parts.append("- said: " + _clip(line))
         for line in list(x.addressed)[:EXCERPTS_PER_LABEL]:
@@ -417,10 +425,14 @@ and one short reason, so the person can listen and confirm. This is a suggestion
 never a fact.
 
 Rules: only guess names of people that appear in the title, description, chapters or opening \
-(never companies, brands or shows; never a name you only know from outside). A voice that \
-speaks most of a clip whose description introduces one guest is probably that guest; the \
-thumbnail-style title and the topic can point to the person they are about. If nothing points \
-to anyone, give null. Also list every person the title, description and chapters name.
+(never companies, brands or shows; never a name you only know from outside). Base each guess on \
+what the voice says and what was said to it just before: a name it gives or is called by, the \
+work, experience or topics it talks about matched to how the description introduces a person. \
+How long a voice speaks, or its share of the talk, says nothing about who it is (a host can \
+speak least, a guest most): never use it as a reason, and do not guess that a voice is the host \
+or the guest because of it. The thumbnail-style title and the topic can point to the person \
+they are about. If the lines do not point to anyone, give null. Also list every person the \
+title, description and chapters name.
 
 Answer with JSON only: {"people": ["<name>", ...], "voices": {"SPEAKER_xx": {"name": "<name>" \
 or null, "reason": "<one short sentence>"}, ...}}"""
@@ -438,7 +450,9 @@ def suggest_names(
     """For the speaker check: (people the metadata names, label -> (guess, reason)). Every name
     must appear in the title, description, chapters or opening (_grounded); names already on
     another voice of the video aren't guessed again, and one guess names one voice."""
-    prompt = build_naming_prompt(labels, title, description, chapter_titles, opening)
+    prompt = build_naming_prompt(
+        labels, title, description, chapter_titles, opening, show_share=False
+    )
     if taken:
         prompt += "\n\nAlready named in this video (not these): " + ", ".join(taken)
     answer = model(SUGGEST_PROMPT, prompt)

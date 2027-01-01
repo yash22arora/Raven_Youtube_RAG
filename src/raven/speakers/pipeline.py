@@ -62,7 +62,13 @@ from raven.speakers.exchanges import (
     pick_host,
     speaker_runs,
 )
-from raven.speakers.naming import LabelInfo, label_evidence, propose_names, suggest_names
+from raven.speakers.naming import (
+    LabelInfo,
+    label_evidence,
+    propose_names,
+    suggest_names,
+    voice_match,
+)
 from raven.speakers.questions import (
     exchanges_from_labels,
     find_candidates,
@@ -912,7 +918,21 @@ def suggest_voices(
     rows = voices_to_check(session, video)
     if diarization is None or not rows:
         return {}  # nobody to ask about: no LLM call
-    taken = sorted(set(display_names(session, video.id).values()))
+    # N1 first: a voice that clearly matches a saved profile is suggested by that, not guessed
+    profiles = {
+        p.name: np.asarray(p.voice_embedding, dtype=float)
+        for p in session.scalars(select(Person).where(Person.voice_embedding.is_not(None)))
+        if not is_role(p.name)
+    }
+    voiced: dict[str, tuple[str, str]] = {}
+    for r in rows:
+        match = voice_match(r.embedding, profiles)
+        if match is not None:
+            voiced[r.label] = (
+                match[0],
+                f"Its voice matches {match[0]}'s saved voice profile (similarity {match[1]:.2f}).",
+            )
+    taken = sorted(set(display_names(session, video.id).values()) | {n for n, _ in voiced.values()})
     noise = non_speech(session, diarization)
     ev = label_evidence(
         _clean_transcript(session, video),
@@ -929,6 +949,7 @@ def suggest_voices(
             ev.addressed.get(r.label, []),
         )
         for r in rows
+        if r.label not in voiced
     ]
     chapters = [c.get("title", "") for c in (video.chapters or [])]
     people, guesses = suggest_names(
@@ -936,7 +957,9 @@ def suggest_voices(
     )
     out: dict[str, tuple[str, str]] = {}
     for r in rows:
-        if r.label in unlinked:
+        if r.label in voiced:
+            out[r.label] = voiced[r.label]
+        elif r.label in unlinked:
             out[r.label] = (
                 unlinked[r.label],
                 "Named in the video's details, but nothing said in it ties the name to this voice.",

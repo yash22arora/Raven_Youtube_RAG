@@ -8,7 +8,7 @@ from raven.api.admin import get_brief_rebuilder, get_suggester
 from raven.api.main import app
 from raven.config import get_settings
 from raven.db import get_session
-from raven.models import VideoSpeaker
+from raven.models import Person, VideoSpeaker
 from raven.speakers.pipeline import auto_name_videos, suggest_voices, voices_to_check
 from tests.integration.test_speakers_pipeline import _talk_video, name_label
 
@@ -56,6 +56,43 @@ def test_an_unlinked_name_from_naming_becomes_the_suggestion(db_session, video):
     r = rows(db_session)
     assert r["SPEAKER_00"].suggested_name == "Nikhil Kamath"
     assert "nothing said in it ties" in r["SPEAKER_00"].suggestion_reason
+
+
+def test_a_voice_that_matches_a_saved_profile_is_suggested_by_it_not_guessed(db_session, video):
+    asked = []
+
+    def model(system, user):
+        asked.append(user)
+        return guess_model(system, user)
+
+    db_session.add(Person(name="Nikhil Kamath", voice_embedding=[1.0, 0.0, 0.0]))
+    r = rows(db_session)
+    r["SPEAKER_00"].embedding = [0.97, 0.05, 0.0]  # close to Nikhil's profile
+    r["SPEAKER_01"].embedding = [0.0, 1.0, 0.0]  # nobody's
+    db_session.flush()
+    out = suggest_voices(db_session, video, model)
+    r = rows(db_session)
+    assert r["SPEAKER_00"].suggested_name == "Nikhil Kamath"
+    assert "voice matches Nikhil Kamath's saved voice profile" in r["SPEAKER_00"].suggestion_reason
+    assert out["SPEAKER_00"][0] == "Nikhil Kamath"
+    # the matched voice never reaches the LLM, and its name is not guessed again for another
+    assert "\nSPEAKER_00:" not in asked[0] and "\nSPEAKER_01:" in asked[0]
+    assert "Already named in this video (not these): Nikhil Kamath" in asked[0]
+    assert r["SPEAKER_01"].suggested_name == "Bryan Johnson"
+
+
+def test_people_are_still_listed_when_every_voice_matches_a_profile(db_session, video):
+    db_session.add(Person(name="Nikhil Kamath", voice_embedding=[1.0, 0.0, 0.0]))
+    db_session.add(Person(name="Bryan Johnson", voice_embedding=[0.0, 1.0, 0.0]))
+    r = rows(db_session)
+    r["SPEAKER_00"].embedding, r["SPEAKER_01"].embedding = [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]
+    db_session.flush()
+    suggest_voices(db_session, video, guess_model)
+    assert video.people_mentioned == ["Bryan Johnson", "Nikhil Kamath"]
+    assert {k: v.suggested_name for k, v in rows(db_session).items()} == {
+        "SPEAKER_00": "Nikhil Kamath",
+        "SPEAKER_01": "Bryan Johnson",
+    }
 
 
 def test_only_unknown_voices_that_speak_enough_are_checked(db_session, video):
