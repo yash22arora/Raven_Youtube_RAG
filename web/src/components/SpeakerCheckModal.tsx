@@ -93,7 +93,7 @@ export function SpeakerCheckModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92dvh] max-w-lg gap-5 overflow-y-auto">
+      <DialogContent className="flex max-h-[92dvh] max-w-lg flex-col gap-5 overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="font-serif text-2xl font-medium">Who is this?</DialogTitle>
           <DialogDescription>
@@ -108,7 +108,7 @@ export function SpeakerCheckModal({
         </DialogHeader>
 
         {voice.clip ? (
-          <div className="bg-muted aspect-video overflow-hidden rounded-xl border">
+          <div className="bg-muted aspect-video shrink-0 overflow-hidden rounded-xl border">
             <iframe
               key={voice.label}
               title={`Clip of ${voice.label} from ${videoTitle}`}
