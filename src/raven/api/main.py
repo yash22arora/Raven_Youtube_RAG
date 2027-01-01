@@ -3,15 +3,19 @@
 import asyncio
 import json
 import queue
+import time
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, selectinload, sessionmaker
 from sse_starlette.sse import EventSourceResponse
 
-from raven import __version__
+from raven import __version__, jobs
 from raven.api.deps import Answerer, get_answerer
 from raven.api.schemas import (
     AskRequest,
@@ -19,15 +23,19 @@ from raven.api.schemas import (
     BriefPoint,
     Chapter,
     EpisodeBrief,
+    IngestJob,
+    IngestRequest,
+    IngestResponse,
     SuggestedQuestion,
     VideoDetail,
     VideoSpeaker,
     VideoSummary,
 )
 from raven.citations import format_timestamp, youtube_timestamp_url
-from raven.db import get_session, ping
+from raven.db import get_engine, get_session, ping
 from raven.models import Diarization, Video
 from raven.models import EpisodeBrief as EpisodeBriefRow
+from raven.models import IngestJob as IngestJobRow
 from raven.models import VideoSpeaker as VideoSpeakerRow
 from raven.traces import client_ip, hash_client
 
@@ -40,6 +48,23 @@ app.add_middleware(
 )
 
 SessionDep = Annotated[Session, Depends(get_session)]
+
+
+def get_job_sessions() -> Callable[[], AbstractContextManager[Session]]:
+    """Short sessions for the progress stream: a request-scoped session may be closed before a
+    streaming response ends, and each check must read the job fresh."""
+
+    @contextmanager
+    def sessions() -> Iterator[Session]:
+        with sessionmaker(bind=get_engine(), expire_on_commit=False)() as session:
+            yield session
+
+    return sessions
+
+
+JobSessionsDep = Annotated[Callable[[], AbstractContextManager[Session]], Depends(get_job_sessions)]
+JOB_POLL_S = 2.0  # how often the progress stream re-reads the job
+JOB_STREAM_MAX_S = 15 * 60  # then the stream ends; EventSource reconnects by itself
 AnswererDep = Annotated[Answerer, Depends(get_answerer)]
 
 
@@ -222,3 +247,80 @@ def get_video(video_id: str, session: SessionDep) -> VideoDetail:
         chapters=chapters,
         brief=brief,
     )
+
+
+# ---------------------------------------------------------------------- add a video (L5)
+
+
+def _job(session: Session, row: IngestJobRow) -> IngestJob:
+    return IngestJob.model_validate(jobs.job_view(session, row))
+
+
+@app.post("/ingest", status_code=202, responses={200: {}, 400: {}, 429: {}})
+def ingest(body: IngestRequest, session: SessionDep, request: Request):
+    """Add a video: queue it for the home worker. 202 queued; 200 if it is already in Raven or
+    already queued; 400 for anything that isn't a YouTube video link; 429 over today's limit."""
+    try:
+        r = jobs.submit(session, body.url, _client_hash(request))
+    except jobs.BadLink as exc:
+        raise HTTPException(400, str(exc)) from exc
+    session.commit()
+    out = IngestResponse(
+        outcome=r.outcome,
+        youtube_video_id=r.youtube_video_id,
+        message=r.message,
+        job=_job(session, r.job) if r.job else None,
+        retry_at=r.retry_at.isoformat() if r.retry_at else None,
+    )
+    status = {"queued": 202, "limited": 429}.get(r.outcome, 200)
+    headers = {}
+    if r.retry_at is not None:
+        headers["Retry-After"] = str(max(1, int(r.retry_at.timestamp() - time.time())))
+    return JSONResponse(out.model_dump(), status_code=status, headers=headers)
+
+
+@app.get("/ingest")
+def list_ingest(session: SessionDep) -> list[IngestJob]:
+    """Videos being added now, and ones that finished in the last 24 h (the library shows them)."""
+    return [_job(session, row) for row in jobs.recent_jobs(session)]
+
+
+@app.get("/ingest/{job_id}")
+def get_ingest(job_id: str, session: SessionDep) -> IngestJob:
+    row = session.get(IngestJobRow, job_id)
+    if row is None:
+        raise HTTPException(404, f"no job {job_id}")
+    return _job(session, row)
+
+
+@app.get("/ingest/{job_id}/events")
+async def ingest_events(job_id: str, sessions: JobSessionsDep) -> EventSourceResponse:
+    """`job` events with the stepper view whenever it changes, then `done` once the job has
+    ended (done, failed or rejected). Reads the job every JOB_POLL_S; the worker writes it."""
+
+    def snapshot() -> dict | None:
+        with sessions() as session:
+            session.expire_all()
+            row = session.get(IngestJobRow, job_id)
+            return None if row is None else _job(session, row).model_dump()
+
+    if await asyncio.to_thread(snapshot) is None:
+        raise HTTPException(404, f"no job {job_id}")
+
+    async def stream():
+        last, started = None, time.monotonic()
+        while True:
+            view = await asyncio.to_thread(snapshot)
+            if view is None:
+                return
+            if view != last:
+                yield {"event": "job", "data": json.dumps(view)}
+                last = view
+            if view["status"] in jobs.TERMINAL:
+                yield {"event": "done", "data": json.dumps(view)}
+                return
+            if time.monotonic() - started > JOB_STREAM_MAX_S:
+                return
+            await asyncio.sleep(JOB_POLL_S)
+
+    return EventSourceResponse(stream())

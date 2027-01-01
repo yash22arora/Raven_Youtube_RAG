@@ -130,3 +130,46 @@ class EpisodeBrief(BaseModel):
 class VideoDetail(VideoSummary):
     chapters: list[Chapter]
     brief: EpisodeBrief | None = None  # added 31 Dec 2026 (changelog); None = not built yet
+
+
+# ---------------------------------------------------------------------- add a video (L5)
+
+
+class IngestRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=500, description="YouTube link or 11-char video id")
+
+
+class JobStep(BaseModel):
+    name: str
+    label: str
+    state: Literal["pending", "running", "done", "skipped", "failed", "rejected"]
+    ms: int | None = None
+    started_at: str | None = None  # only on the running step: show the time elapsed
+
+
+class IngestJob(BaseModel):
+    """One video being added, as the stepper shows it."""
+
+    job_id: str
+    youtube_video_id: str
+    title: str | None = None  # known once the check stage has run
+    status: Literal["queued", "running", "done", "failed", "rejected"]
+    stage: str | None = None
+    stage_progress: float | None = None  # 0-1 where the stage can tell (diarization)
+    message: str | None = None
+    steps: list[JobStep]
+    queue_position: int | None = None  # 1 = next; only while queued
+    worker_online: bool  # the home machine polled in the last few minutes
+    worker_last_seen: str | None = None
+    video_id: str | None = None  # the YouTube id to open once done
+    created_at: str | None = None
+    started_at: str | None = None  # when the worker took it
+    finished_at: str | None = None
+
+
+class IngestResponse(BaseModel):
+    outcome: Literal["queued", "existing_job", "existing_video", "limited"]
+    youtube_video_id: str
+    message: str
+    job: IngestJob | None = None
+    retry_at: str | None = None  # when `limited`: the next reset (also a Retry-After header)

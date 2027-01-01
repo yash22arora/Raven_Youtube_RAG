@@ -32,6 +32,11 @@ GET  /ask/stream?question=...&video_ids=a&video_ids=b&speaker=...      (server-s
 GET  /videos             -> [VideoSummary]
 GET  /videos/{video_id}  -> VideoDetail (404 if unknown)
 GET  /health             -> {status, db, version}
+POST /ingest             {url}  -> IngestResponse  (202 queued | 200 already in / already queued
+                                                    | 400 not a YouTube video link | 429 limit)
+GET  /ingest             -> [IngestJob]  (queued / running, plus ones that ended in the last 24 h)
+GET  /ingest/{job_id}    -> IngestJob (404 if unknown)
+GET  /ingest/{job_id}/events                                          (server-sent events)
 ```
 
 ### AskResponse
@@ -85,6 +90,42 @@ each checked by the citation validator when the brief was built. Every suggested
 answered once by the agent while building, so sending it to `/ask` (with `video_ids: [id]`)
 answers it and is served from the LLM cache. `VideoSummary.has_brief` says whether one exists.
 
+### Add a video (`/ingest`)
+
+The hosted API only queues the video; the home worker runs it and writes progress to the job,
+which the API reads back. Examples: `docs/api-examples/ingest-queued.json`,
+`ingest-job-running.json`, `ingest-limited.json`, `ingest-stream.txt`.
+
+```
+IngestResponse {outcome: "queued"|"existing_job"|"existing_video"|"limited",
+                youtube_video_id, message, job: IngestJob | null, retry_at: ISO | null}
+IngestJob      {job_id, youtube_video_id, title | null, status: "queued"|"running"|"done"|
+                "failed"|"rejected", stage | null, stage_progress: 0-1 | null, message | null,
+                steps: [{name, label, state: "pending"|"running"|"done"|"skipped"|"failed"|
+                "rejected", ms | null, started_at | null}], queue_position | null,
+                worker_online: bool, worker_last_seen | null, video_id | null, created_at,
+                started_at | null, finished_at | null}
+```
+
+- **Outcomes:** `existing_video` -> open `/videos/{youtube_video_id}` (no job, no count);
+  `existing_job` -> follow that job; `limited` -> show `message` and when it resets (`retry_at`,
+  also a `Retry-After` header). 400's `detail` is a sentence to show as is.
+- **Limits:** 1 new video per IP per day and a daily cap for everyone (default 5); rejected
+  videos and failures on our side don't count; the day resets at midnight IST.
+- **Steps** always come in this order: check, captions, audio, diarize, name, chunks, topics,
+  brief. `stage_progress` is set while diarizing (the long one: about 10 min in the first real
+  run); otherwise null, show a spinner. `skipped` = work already there (a resumed job).
+- **Elapsed time:** `ms` is set once a step is done; the running step carries `started_at` instead
+  (ISO time), so the page can count up ("4:12") while diarization runs.
+- **While queued:** show `queue_position` and whether the home machine is online
+  (`worker_online`, `worker_last_seen`); processing only happens while it is awake.
+- **Rejected** (`message` says why: private, live, too short, over 4.5 h, not English, no
+  captions) vs **failed** (our side; `message` is generic).
+- **`/ingest/{job_id}/events`:** `job` with the IngestJob whenever it changes (the server reads
+  it every 2 s), then `done` with the final IngestJob once status is done, failed or rejected.
+  The stream ends by itself after 15 min; `EventSource` reconnects, so a long job just keeps
+  streaming. Put the job id in the page URL so a viewer can leave and come back.
+
 ### Traces
 
 Every `/ask` and `/ask/stream` question is stored as a trace (`traces` table; see
@@ -97,3 +138,5 @@ never the IP itself.
 - 31 Dec 2026: `VideoDetail.brief` (episode summary + suggested questions) and
   `VideoSummary.has_brief`. Example: `docs/api-examples/video-detail.json`.
 - 31 Dec 2026: no contract change; `answer_id` is now also the trace id (`raven traces show`).
+- 1 Jan 2027: `POST /ingest`, `GET /ingest`, `GET /ingest/{job_id}`, `GET /ingest/{job_id}/events`
+  (add a video, with live pipeline progress); `started_at` on the job and on the running step.

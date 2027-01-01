@@ -152,7 +152,7 @@ video_id once known. Plus `worker_status` (one row: last_seen_at, version, curre
 on every poll, so the UI can say whether the home machine is online.
 
 **Stages** (each is an existing, idempotent pipeline step): check (metadata: public, not live,
-English captions, <= 90 min, Shorts refused) -> captions + chapters -> audio -> diarize -> name
+English captions, <= 4.5 h, Shorts refused) -> captions + chapters -> audio -> diarize -> name
 voices (`auto-name`; unknown stays unknown) -> exchanges + `turns_v2` chunks + embeddings ->
 chapters -> brief. A failed stage stores its error and stops; a re-run resumes, because every
 step skips what is already done.
@@ -200,6 +200,30 @@ and global limits, `claim` with `SKIP LOCKED` that fails a bad id instead of run
 stepper), `tests/unit/test_no_shell.py` (no subprocess, `os.system`, `shell=`, `eval` or `exec`
 anywhere in `src/`). The tests found a real hole: Python's `$` matches before a trailing
 newline, so ids are checked with `fullmatch`.
+
+**Part 2 built (1 Jan):** `raven.worker` + `raven worker [--once] [--pause|--resume]` and
+`raven jobs add / list / show`. The worker re-checks the id, runs `jobs.STAGES` (a constant) with
+the existing pipeline functions limited to the one video, commits after every stage, heartbeats
+on a separate connection during long stages (diarization), backs off 30 min after a YouTube
+block, and queues its own unfinished jobs again at start-up. The check stage reads the video's
+metadata (`YouTubeDataClient.video_details`, 1 quota unit) and rejects private, live, too short,
+over 4.5 h and non-English videos before any download. A video from a channel not in the corpus
+is accepted: its channel is added with `enabled=False`, which only means `ingest discover` won't
+pull the rest of that channel's catalogue (search, the API and briefs ignore the flag).
+`fetch_transcripts(video_ids=...)` and `embed_missing_chunks(video_ids=...)` limit those steps to
+one video; yt-dlp now loads only its YouTube extractor (`allowed_extractors`). Limits raised
+by Yash: videos up to 4.5 h; any channel is accepted (its channel is added with `enabled=False`,
+which only stops `ingest discover` following it).
+
+**First real run (1 Jan, `docs/experiments/ingest-jobs.md`):** 12 min 49 s of work for one video,
+diarization 76%, brief 18%. pyannote's progress hook now feeds the stepper.
+
+**Part 3 built (1 Jan): the API.** `POST /ingest` (202 queued, 200 already in or already queued,
+400 not a video link, 429 over the limit with `Retry-After`), `GET /ingest` (recent),
+`GET /ingest/{job}`, `GET /ingest/{job}/events` (SSE: `job` on every change, then `done`; short
+sessions per read, ends after 15 min and `EventSource` reconnects). Contract and examples in
+`docs/api.md`. **Next:** the UI (an "add a video" box, the stepper page, processing cards in the
+library).
 
 ### Observability: own traces vs Langfuse (1 Jan 2027)
 

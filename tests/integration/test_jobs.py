@@ -117,6 +117,9 @@ def test_stages_record_their_time_and_the_view_shows_the_stepper(db_session):
     assert states["audio"] == "pending" and view["stage_progress"] == 0.4
     assert view["worker_online"] is True and view["queue_position"] is None
     assert isinstance(next(s["ms"] for s in view["steps"] if s["name"] == "check"), int)
+    running = next(s for s in view["steps"] if s["name"] == "captions")
+    assert running["started_at"] and view["started_at"]
+    assert all(s["started_at"] is None for s in view["steps"] if s["state"] != "running")
 
     video = make_video(db_session, make_channel(db_session))
     jobs.finish(db_session, job, video.id)

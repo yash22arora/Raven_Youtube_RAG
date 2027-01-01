@@ -1,0 +1,74 @@
+{
+  "job_id": "fe9d73222524",
+  "youtube_video_id": "v4GN1q7HX1Y",
+  "title": "An example episode",
+  "status": "running",
+  "stage": "diarize",
+  "stage_progress": 0.42,
+  "message": "The slow part: pyannote listens to the whole episode.",
+  "steps": [
+    {
+      "name": "check",
+      "label": "Checking the video",
+      "state": "done",
+      "ms": 375,
+      "started_at": null
+    },
+    {
+      "name": "captions",
+      "label": "Captions and chapters",
+      "state": "done",
+      "ms": 1266,
+      "started_at": null
+    },
+    {
+      "name": "audio",
+      "label": "Downloading the audio",
+      "state": "done",
+      "ms": 28323,
+      "started_at": null
+    },
+    {
+      "name": "diarize",
+      "label": "Finding who speaks when",
+      "state": "running",
+      "ms": null,
+      "started_at": "2027-01-01T07:27:41.015941+00:00"
+    },
+    {
+      "name": "name",
+      "label": "Naming the voices",
+      "state": "pending",
+      "ms": null,
+      "started_at": null
+    },
+    {
+      "name": "chunks",
+      "label": "Chunks and embeddings",
+      "state": "pending",
+      "ms": null,
+      "started_at": null
+    },
+    {
+      "name": "topics",
+      "label": "Chapter topics",
+      "state": "pending",
+      "ms": null,
+      "started_at": null
+    },
+    {
+      "name": "brief",
+      "label": "Episode summary",
+      "state": "pending",
+      "ms": null,
+      "started_at": null
+    }
+  ],
+  "queue_position": null,
+  "worker_online": true,
+  "worker_last_seen": "2027-01-01T12:57:41.001390+05:30",
+  "video_id": "v4GN1q7HX1Y",
+  "created_at": "2027-01-01T12:57:40.952994+05:30",
+  "started_at": "2027-01-01T07:27:41.002774+00:00",
+  "finished_at": null
+}

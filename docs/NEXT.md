@@ -21,6 +21,16 @@ order the plan lists (migration + `raven.jobs`, `raven worker`, API, UI stepper)
 removed). L5 part 1 built: migration 0011 + `raven.jobs` + tests (758 pass). Next: `raven worker`
 (the poll loop and the stages, wired to the existing pipeline steps), then the API and stepper.
 
+**Then:** the four commits are in (briefs, traces, job queue, docs). L5 part 2 built: `raven
+worker` and `raven jobs add / list / show` (783 tests pass). Not yet run on a real video: queue
+one with `raven jobs add`, run `raven worker --once`, watch `raven jobs show`. Next: the API and
+the UI stepper.
+
+**Later:** Yash's first real job ran end to end in 12 min 49 s (diarization 76%, brief 18%;
+`docs/experiments/ingest-jobs.md`). Limits raised: up to 4.5 h, any channel. Built: pyannote
+progress for the stepper, and the add-a-video API (`/ingest`, contract in `docs/api.md`). 797
+tests pass. Next: the UI.
+
 ## 31 Dec, late: L2 traces built; brief quotes trimmed, not dropped
 
 **Briefs (Exp 2 in `docs/experiments/briefs.md`):** `brief_v2` questions now cover what the

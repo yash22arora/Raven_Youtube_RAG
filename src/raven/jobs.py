@@ -397,11 +397,21 @@ def job_view(session: Session, job: IngestJob, now: datetime | None = None) -> d
             state = "skipped"  # a resumed job finds earlier work already there
         else:
             state = "pending"
-        steps.append({"name": name, "label": label, "state": state, "ms": info.get("ms")})
+        started = info.get("started") if state == "running" else None
+        steps.append(
+            {
+                "name": name,
+                "label": label,
+                "state": state,
+                "ms": info.get("ms"),
+                "started_at": started,
+            }
+        )
     video = session.get(Video, job.video_id) if job.video_id else None
     return {
         "job_id": job.id,
         "youtube_video_id": job.youtube_video_id,
+        "title": video.title if video else None,
         "status": job.status,
         "stage": job.stage,
         "stage_progress": job.stage_progress,
@@ -412,8 +422,25 @@ def job_view(session: Session, job: IngestJob, now: datetime | None = None) -> d
         "worker_last_seen": seen.isoformat() if seen else None,
         "video_id": video.youtube_video_id if video else None,
         "created_at": job.created_at.isoformat() if job.created_at else None,
+        "started_at": job.started_at.isoformat() if job.started_at else None,
         "finished_at": job.finished_at.isoformat() if job.finished_at else None,
     }
+
+
+TERMINAL = ("done", "failed", "rejected")
+
+
+def recent_jobs(session: Session, hours: float = 24, limit: int = 20) -> list[IngestJob]:
+    """Jobs still queued or running, and ones that ended in the last `hours`, newest first."""
+    cutoff = _now() - timedelta(hours=hours)
+    return list(
+        session.scalars(
+            select(IngestJob)
+            .where(IngestJob.status.in_(ACTIVE) | (IngestJob.created_at >= cutoff))
+            .order_by(IngestJob.created_at.desc())
+            .limit(limit)
+        )
+    )
 
 
 def pending_count(session: Session) -> int:
