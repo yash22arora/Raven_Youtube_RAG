@@ -47,7 +47,7 @@ def test_one_new_video_per_ip_per_day(db_session):
 
 def test_rejected_and_failed_jobs_dont_count(db_session):
     job = submit(db_session, A).job
-    jobs.reject(db_session, job, "Longer than 90 minutes.")
+    jobs.reject(db_session, job, "Longer than 4.5 hours.")
     second = submit(db_session, B).job
     jobs.fail(db_session, second, "boom")
     assert submit(db_session, C).outcome == "queued"
@@ -148,12 +148,35 @@ def test_a_rejected_job_shows_where_it_stopped(db_session):
     job = submit(db_session, A).job
     jobs.claim(db_session, "home")
     jobs.start_stage(db_session, job, "check")
-    jobs.reject(db_session, job, "Longer than 90 minutes.")
+    jobs.reject(db_session, job, "Longer than 4.5 hours.")
     view = jobs.job_view(db_session, job)
-    assert view["status"] == "rejected" and view["message"] == "Longer than 90 minutes."
+    assert view["status"] == "rejected" and view["message"] == "Longer than 4.5 hours."
     assert view["steps"][0]["state"] == "done"  # the check ran; it said no
 
 
 def test_pause_is_stored_on_the_worker_row(db_session):
     jobs.set_paused(db_session, "home", True)
     assert jobs.touch_worker(db_session, "home", "0.1", None).paused is True
+
+
+def test_cli_adds_lists_and_shows_jobs(db_session, monkeypatch):
+    from contextlib import contextmanager
+
+    from typer.testing import CliRunner
+
+    from raven import cli
+
+    @contextmanager
+    def fake_session():
+        yield db_session
+
+    monkeypatch.setattr(cli, "open_session", fake_session)
+    runner = CliRunner()
+    out = runner.invoke(cli.app, ["jobs", "add", "https://youtu.be/aaaaaaaaaaa"])
+    assert out.exit_code == 0 and "aaaaaaaaaaa: queued" in out.stdout
+    assert runner.invoke(cli.app, ["jobs", "add", "https://vimeo.com/1"]).exit_code == 2
+    listed = runner.invoke(cli.app, ["jobs", "list"])
+    assert "aaaaaaaaaaa queued" in listed.stdout
+    job_id = listed.stdout.split()[0]
+    shown = runner.invoke(cli.app, ["jobs", "show", job_id])
+    assert shown.exit_code == 0 and '"queue_position": 1' in shown.stdout

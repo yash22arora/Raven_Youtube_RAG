@@ -54,6 +54,22 @@ class VideoInfo:
     published_at: datetime  # timezone-aware, UTC
 
 
+@dataclass(frozen=True)
+class VideoDetails:
+    """One video's metadata, for deciding whether it can be added (raven.worker's check)."""
+
+    youtube_video_id: str
+    youtube_channel_id: str
+    channel_title: str
+    title: str
+    description: str
+    published_at: datetime
+    duration_seconds: int
+    privacy: str  # public | unlisted | private
+    live: str  # none | live | upcoming
+    audio_language: str | None  # snippet.defaultAudioLanguage, often missing
+
+
 def parse_iso8601_duration(value: str) -> int:
     """'PT1H2M3S' -> 3723. YouTube durations use the ISO 8601 form; livestreams give 'P0D'."""
     match = _DURATION.match(value)
@@ -155,6 +171,27 @@ class YouTubeDataClient:
             if len(videos) >= max_videos:
                 break
         return videos
+
+    def video_details(self, video_id: str) -> VideoDetails | None:
+        """Metadata of one video (1 quota unit); None if it doesn't exist or is private."""
+        data = self._get("videos", {"part": "snippet,contentDetails,status", "id": video_id})
+        items = data.get("items", [])
+        if not items:
+            return None
+        item = items[0]
+        snippet, details, status = item["snippet"], item["contentDetails"], item.get("status", {})
+        return VideoDetails(
+            youtube_video_id=item["id"],
+            youtube_channel_id=snippet["channelId"],
+            channel_title=snippet.get("channelTitle", ""),
+            title=snippet.get("title", ""),
+            description=snippet.get("description", ""),
+            published_at=parse_published_at(snippet["publishedAt"]),
+            duration_seconds=parse_iso8601_duration(details.get("duration", "P0D")),
+            privacy=status.get("privacyStatus", "public"),
+            live=snippet.get("liveBroadcastContent", "none"),
+            audio_language=snippet.get("defaultAudioLanguage"),
+        )
 
     def video_durations(self, video_ids: list[str]) -> dict[str, int]:
         """Seconds per video id. The API accepts at most 50 ids per request."""

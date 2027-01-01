@@ -157,3 +157,29 @@ def test_other_error_is_generic_api_error() -> None:
         client.resolve_channel("@x")
     assert not isinstance(info.value, QuotaExceeded)
     assert info.value.status == 400
+
+
+def test_video_details_reads_metadata_for_the_worker_check() -> None:
+    item = {
+        "id": "5WOTYJKKits",
+        "snippet": {
+            "channelId": "UCabc",
+            "channelTitle": "Stitch'd",
+            "title": "Do You Need Marriage to Be Happy?",
+            "description": "chapters...",
+            "publishedAt": "2026-12-01T10:00:00Z",
+            "liveBroadcastContent": "none",
+            "defaultAudioLanguage": "en-IN",
+        },
+        "contentDetails": {"duration": "PT34M12S"},
+        "status": {"privacyStatus": "public"},
+    }
+    client, seen = make_client(lambda r: httpx.Response(200, json={"items": [item]}))
+    d = client.video_details("5WOTYJKKits")
+    assert d is not None and d.youtube_channel_id == "UCabc" and d.duration_seconds == 2052
+    assert (d.privacy, d.live, d.audio_language) == ("public", "none", "en-IN")
+    assert d.published_at == datetime(2026, 12, 1, 10, tzinfo=UTC)
+    assert seen[0].url.params["id"] == "5WOTYJKKits"
+    assert seen[0].url.params["part"] == "snippet,contentDetails,status"
+    empty, _ = make_client(lambda r: httpx.Response(200, json={"items": []}))
+    assert empty.video_details("aaaaaaaaaaa") is None

@@ -73,6 +73,7 @@ class YtDlpChapterSource:
     def fetch(self, video_id: str, duration_seconds: float) -> list[Chapter]:
         options = {
             "skip_download": True,
+            "allowed_extractors": ["youtube"],  # only YouTube's extractor is loaded (L5 hardening)
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,

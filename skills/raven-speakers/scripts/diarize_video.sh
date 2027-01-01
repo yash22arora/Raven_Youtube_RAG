@@ -23,6 +23,6 @@ check_audio() {  # $1 = pattern that means "audio is missing" in the summary lin
 
 uv run raven speakers fetch-audio "${args[@]}" 2>&1 | tee "$log"
 check_audio 'failed=[1-9]'
-time uv run raven speakers diarize "${args[@]}" 2>&1 | tee "$log"
+time uv run --extra diarize raven speakers diarize "${args[@]}" 2>&1 | tee "$log"
 check_audio 'missing_audio=[1-9]'
 uv run raven speakers show "${args[@]}"

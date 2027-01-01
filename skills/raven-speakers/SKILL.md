@@ -11,14 +11,15 @@ stay the text; each caption line / chunk gets the speaker(s) whose turns overlap
 ## Prerequisites
 
 `raven-setup` done, including `uv sync --extra diarize`, `brew install ffmpeg deno` and `HF_TOKEN`
-(model terms accepted). Videos need a transcript first (`raven-ingest`). Find ids with
+(model terms accepted). Run diarizing commands as `uv run --extra diarize ...`: a plain
+`uv run` re-syncs the environment and removes pyannote. Videos need a transcript first (`raven-ingest`). Find ids with
 `raven-db-queries` (`scripts/q.sh videos nikhil`).
 
 ## Steps (one video first, then batches)
 
 ```bash
 uv run raven speakers fetch-audio --video VIDEO_ID     # audio -> data/audio/VIDEO_ID.mp3 (48 kbps, 16 kHz mono, ~22 MB/h)
-uv run raven speakers diarize --video VIDEO_ID         # pyannote turns + voice embeddings; tags chunks
+uv run --extra diarize raven speakers diarize --video VIDEO_ID   # pyannote turns + voice embeddings; tags chunks
 uv run raven speakers show --video VIDEO_ID            # labels, speaking time, who (if named); "non-speech" = credited to nobody (X1)
 ```
 

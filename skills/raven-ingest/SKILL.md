@@ -27,6 +27,35 @@ once (cheaper, but a suggestion may then lead to "not discussed").
 
 `scripts/ingest_channel.sh @handle [max_videos]` runs 1-6 for one channel with small, safe limits.
 
+## One video at a time: the home worker (L5)
+
+Videos added from the UI (or `raven jobs add`) are queued and run by the home worker, which does
+every step above for that one video: check -> captions + chapters -> audio -> diarize -> name
+voices -> exchanges, `turns_v2` chunks + embeddings -> chapter topics -> brief.
+
+```bash
+uv run raven jobs add https://youtu.be/VIDEO_ID   # queue one (no per-IP limit; daily cap applies)
+uv run --extra diarize raven worker --once        # run what is queued, then stop
+uv run --extra diarize raven worker               # keep polling (15 s after activity, 2 min idle)
+uv run raven jobs list                             # recent jobs: status and stage
+uv run raven jobs show JOB_ID                      # the stepper view: each stage, state, ms
+uv run raven worker --pause / --resume             # stop / start taking jobs
+```
+
+- Needs YOUTUBE_API_KEY, OPENAI_API_KEY, HF_TOKEN and pyannote; `raven worker` checks them
+  first. **Always `uv run --extra diarize`**: `uv run` re-syncs the environment to exactly what
+  the command asks for, so any plain `uv run ...` (tests included) removes pyannote again. For the
+  live demo: `DATABASE_URL=postgresql+psycopg://... uv run --extra diarize raven worker`.
+- The check stage rejects private, live, < 3 min, > 4.5 h (`MAX_VIDEO_MINUTES`, default 270) and
+  non-English videos before downloading anything; no English captions is a reject too.
+- **Any channel is accepted.** A video from a channel not in the corpus adds that channel with
+  `enabled=False`: `ingest discover` won't pull its other videos, nothing else changes (the video
+  is searchable, gets a brief and shows in the library like any other).
+- A YouTube block fails the job (it doesn't count against the submitter) and the worker waits
+  30 min before taking another. No workarounds.
+- Ctrl-C is safe: the unfinished job is queued again when the worker next starts (twice at most).
+- Nothing listens on this machine and nothing runs a shell; see `docs/PLAN.md`, "L5 design".
+
 ## Rules that matter
 
 - **Run from a home connection.** Cloud/VPN IPs are blocked by YouTube.

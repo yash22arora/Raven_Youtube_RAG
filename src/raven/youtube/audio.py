@@ -80,6 +80,7 @@ class YtDlpAudioSource:
                 }
             ],
             "postprocessor_args": {"extractaudio": ["-ar", "16000", "-ac", "1"]},
+            "allowed_extractors": ["youtube"],  # only YouTube's extractor is loaded (L5 hardening)
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,

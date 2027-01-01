@@ -110,14 +110,22 @@ def check_corpus(session: Session, questions: Sequence[BenchQuestion], chunkers:
 
 
 def embed_missing_chunks(
-    session: Session, chunker: str, embed: Embed, batch_size: int = EMBED_BATCH
+    session: Session,
+    chunker: str,
+    embed: Embed,
+    batch_size: int = EMBED_BATCH,
+    video_ids: Sequence[int] | None = None,
 ) -> int:
-    """Embed this chunker's chunks that have no vector yet; commit per batch. Returns how many."""
-    rows = session.execute(
+    """Embed this chunker's chunks that have no vector yet (only `video_ids`' if given); commit
+    per batch. Returns how many."""
+    query = (
         select(TranscriptChunk.id, TranscriptChunk.text, TranscriptChunk.context)
         .where(TranscriptChunk.chunker == chunker, TranscriptChunk.embedding.is_(None))
         .order_by(TranscriptChunk.id)
-    ).all()
+    )
+    if video_ids is not None:
+        query = query.where(TranscriptChunk.video_id.in_(video_ids))
+    rows = session.execute(query).all()
     for i in range(0, len(rows), batch_size):
         batch = rows[i : i + batch_size]
         vectors = embed([embedding_text(r) for r in batch])

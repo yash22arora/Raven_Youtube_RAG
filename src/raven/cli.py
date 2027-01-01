@@ -66,6 +66,8 @@ app.add_typer(chunks_app, name="chunks")
 app.add_typer(bench_app, name="bench")
 traces_app = typer.Typer(help="Traces: one row per answered question", no_args_is_help=True)
 app.add_typer(traces_app, name="traces")
+jobs_app = typer.Typer(help="Videos queued for the home worker (L5)", no_args_is_help=True)
+app.add_typer(jobs_app, name="jobs")
 brief_app = typer.Typer(
     help="Episode briefs: a cited summary + suggested questions per video", no_args_is_help=True
 )
@@ -1605,3 +1607,95 @@ def traces_stats(
 
     with open_session() as session:
         typer.echo(json.dumps(trace_stats(session, since_hours(hours)), indent=2))
+
+
+# ---------------------------------------------------------------------- the home worker
+
+
+@app.command("worker")
+def worker(
+    once: Annotated[bool, typer.Option(help="Run what is queued now, then stop")] = False,
+    pause: Annotated[
+        bool, typer.Option(help="Stop taking new jobs (the UI says so) and exit")
+    ] = False,
+    resume: Annotated[bool, typer.Option(help="Take jobs again and exit")] = False,
+) -> None:
+    """Run videos added from the UI (L5). Polls the database for jobs: outbound connections
+    only, nothing listens on this machine. Ctrl-C stops it; an unfinished job is picked up again
+    next time. Point it at the hosted database with DATABASE_URL=... in its environment."""
+    from urllib.parse import urlparse
+
+    from raven.jobs import set_paused
+    from raven.worker import PipelineStages, Worker, preflight
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    settings = get_settings()
+    if pause or resume:
+        with open_session() as session:
+            set_paused(session, settings.worker_name, pause)
+            session.commit()
+        typer.echo("paused: no new jobs will be taken" if pause else "resumed")
+        return
+    problems = preflight()
+    if problems:
+        for p in problems:
+            typer.echo(p, err=True)
+        raise typer.Exit(1)
+    db = urlparse(settings.database_url)
+    typer.echo(
+        f"worker {settings.worker_name!r} on {db.hostname}/{db.path.lstrip('/')}: polling every "
+        f"{settings.worker_poll_fast_s}-{settings.worker_poll_slow_s} s. Ctrl-C to stop."
+    )
+    w = Worker(open_session, PipelineStages(youtube_client()), settings.worker_name, __version__)
+    try:
+        w.loop(once=once)
+    except KeyboardInterrupt:
+        typer.echo("stopped")
+
+
+@jobs_app.command("add")
+def jobs_add(link: Annotated[str, typer.Argument(help="YouTube link or 11-character video id")]):
+    """Queue a video yourself (no per-IP limit; the daily cap for everyone still applies)."""
+    from raven.jobs import BadLink, submit
+
+    with open_session() as session:
+        try:
+            r = submit(session, link, client_hash=None)
+        except BadLink as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(2) from exc
+        session.commit()
+        job = f" job {r.job.id}" if r.job else ""
+        typer.echo(f"{r.youtube_video_id}: {r.outcome}{job}. {r.message}")
+
+
+@jobs_app.command("list")
+def jobs_list(limit: Annotated[int, typer.Option(help="Newest first")] = 20) -> None:
+    """Recent jobs: id, video, status, stage, when."""
+    from raven.models import IngestJob
+
+    with open_session() as session:
+        rows = session.scalars(select(IngestJob).order_by(IngestJob.created_at.desc()).limit(limit))
+        for j in rows:
+            when = j.created_at.strftime("%m-%d %H:%M")
+            stage = j.stage or "-"
+            typer.echo(
+                f"{j.id} {when} {j.youtube_video_id} {j.status:8} {stage:9} {j.message or ''}"
+            )
+
+
+@jobs_app.command("show")
+def jobs_show(job_id: Annotated[str, typer.Argument(help="Job id")]) -> None:
+    """One job as the UI will see it: each stage with its state and time."""
+    from raven.jobs import job_view
+    from raven.models import IngestJob
+
+    with open_session() as session:
+        job = session.get(IngestJob, job_id)
+        if job is None:
+            typer.echo(f"{job_id}: no such job", err=True)
+            raise typer.Exit(1)
+        view = job_view(session, job)
+        if job.error:
+            view["error"] = job.error
+        typer.echo(json.dumps(view, indent=2))

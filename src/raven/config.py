@@ -41,7 +41,8 @@ class Settings(BaseSettings):
     brief_model: str = "gpt-4.1-mini"
     brief_points: int = 6  # summary points kept per episode
     brief_questions: int = 5  # suggested questions kept per episode
-    brief_max_cost_usd: float = 0.10  # stop building one episode's brief past this
+    brief_max_cost_usd: float = 0.30  # stop building one episode's brief past this (a 4.5 h
+    # episode needs ~3x an 80-min one, ~$0.15; below the cap the brief would miss its last hours)
     # Traces + rate limits (raven.traces)
     client_hash_salt: str = "raven-dev-salt"  # CLIENT_HASH_SALT; a secret one when deployed
     trust_proxy: bool = False  # read the client IP from X-Forwarded-For (only behind a proxy)
@@ -51,7 +52,7 @@ class Settings(BaseSettings):
     new_videos_per_ip_day: int = 1
     new_videos_per_day: int = 5  # for everyone together: protects the home machine's time
     daily_spend_cap_usd: float = 1.0
-    max_video_minutes: int = 90
+    max_video_minutes: int = 270  # 4.5 h (Yash, 1 Jan); long podcasts are the point
     # Home worker (L5)
     worker_name: str = "home"
     worker_poll_fast_s: int = 15  # after recent activity

@@ -281,3 +281,14 @@ def test_chunk_videos_applies_clean(db_session: Session) -> None:
     video = seed_transcript(db_session, RAW)
     chunk_videos(db_session, PairChunker(), clean=lambda segs: [s for s in segs if s.text != "two"])
     assert [c.text for c in chunks_of(db_session, video, "pairs_v1")] == ["one three"]
+
+
+def test_video_ids_fetch_only_those_even_on_a_channel_not_followed(db_session: Session) -> None:
+    seed_videos(db_session, ["a", "b"])
+    channel = db_session.scalars(select(Video)).first().channel
+    channel.enabled = False  # a channel added by the worker for one submitted video
+    b = db_session.scalar(select(Video).where(Video.youtube_video_id == "b"))
+    source = FakeSource({"b": ok()})
+    report = fetch_transcripts(db_session, source, video_ids=[b.id], delay_seconds=0)
+    assert report.fetched == 1 and source.calls == ["b"]
+    assert fetch_transcripts(db_session, FakeSource({}), delay_seconds=0).fetched == 0

@@ -166,8 +166,12 @@ def fetch_transcripts(
     sleep: Callable[[float], None] = time.sleep,
     delay_seconds: float = 1.0,
     chapter_source: ChapterSource | None = None,
+    video_ids: Sequence[int] | None = None,
 ) -> FetchReport:
     """Fetch captions for pending videos, newest first, one commit per video.
+
+    `video_ids` (database ids) limits the run to those videos, whether or not their channel is
+    enabled: the worker fetches one submitted video without following its channel.
 
     unavailable -> status 'unavailable' (final); any other error -> 'failed' (retry with
     retry_failed); TranscriptBlocked -> stop at once and leave the video 'pending', because
@@ -180,9 +184,13 @@ def fetch_transcripts(
     statuses = ["pending", "failed"] if retry_failed else ["pending"]
     query = (
         select(Video)
-        .where(Video.transcript_status.in_(statuses), Video.channel.has(Channel.enabled))
+        .where(Video.transcript_status.in_(statuses))
         .order_by(Video.published_at.desc(), Video.id)
     )
+    if video_ids is not None:
+        query = query.where(Video.id.in_(video_ids))
+    else:
+        query = query.where(Video.channel.has(Channel.enabled))
     if limit is not None:
         query = query.limit(limit)
     videos = list(session.scalars(query))

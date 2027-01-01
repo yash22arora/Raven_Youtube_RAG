@@ -236,14 +236,35 @@ def reclaim_stale(session: Session, now: datetime | None = None) -> int:
         )
     )
     for job in stale:
-        if job.attempts >= MAX_ATTEMPTS:
-            job.status, job.finished_at = "failed", now
-            job.error = "interrupted: the home machine stopped while processing"
-        else:
-            job.status, job.stage, job.stage_progress = "queued", None, None
-            job.message = "Interrupted; queued again."
+        _requeue_or_fail(job, now)
     session.flush()
     return len(stale)
+
+
+def release_own(session: Session, worker: str, now: datetime | None = None) -> int:
+    """At worker start-up: jobs this worker left running were interrupted (Ctrl-C, a crash).
+    Queue them again (or fail them after MAX_ATTEMPTS) without waiting for the stale timeout."""
+    now = now or _now()
+    rows = list(
+        session.scalars(
+            select(IngestJob)
+            .where(IngestJob.status == "running", IngestJob.worker == worker)
+            .with_for_update(skip_locked=True)
+        )
+    )
+    for job in rows:
+        _requeue_or_fail(job, now)
+    session.flush()
+    return len(rows)
+
+
+def _requeue_or_fail(job: IngestJob, now: datetime) -> None:
+    if job.attempts >= MAX_ATTEMPTS:
+        job.status, job.finished_at = "failed", now
+        job.error = "interrupted: the home machine stopped while processing"
+    else:
+        job.status, job.stage, job.stage_progress = "queued", None, None
+        job.message = "Interrupted; queued again."
 
 
 def claim(session: Session, worker: str, now: datetime | None = None) -> IngestJob | None:

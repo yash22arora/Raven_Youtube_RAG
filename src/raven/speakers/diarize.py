@@ -16,7 +16,7 @@ Rules (the tests check each one):
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -59,18 +59,51 @@ def result_from_annotation(
     return DiarizationResult(turns, vectors, model)
 
 
+# How much of pyannote's run each step takes (rough; the embedding pass dominates). Used only to
+# turn its progress hook into one 0-1 fraction for the UI stepper.
+STEP_SPANS = {"segmentation": (0.0, 0.25), "embeddings": (0.25, 0.95)}
+
+
+def progress_hook(progress: Callable[[float], None]) -> Callable[..., None]:
+    """A pyannote `hook` (called as hook(step_name, artifact, file=..., total=..., completed=...))
+    that reports one overall fraction. Never raises: progress is a nicety, not the job."""
+
+    def hook(
+        step_name: str,
+        *args: Any,
+        total: int | None = None,
+        completed: int | None = None,
+        **kwargs: Any,
+    ) -> None:
+        try:
+            span = STEP_SPANS.get(step_name)
+            if span is None:
+                return
+            lo, hi = span
+            done = (completed / total) if total and completed is not None else 1.0
+            progress(lo + (hi - lo) * max(0.0, min(1.0, done)))
+        except Exception:  # noqa: BLE001
+            return
+
+    return hook
+
+
 class PyannoteDiarizer:
-    """Adapter over pyannote.audio (v4). Runs on the Mac's GPU (mps) when there is one."""
+    """Adapter over pyannote.audio (v4). Runs on the Mac's GPU (mps) when there is one.
+
+    `progress`, if given, receives a 0-1 fraction as pyannote works through the audio."""
 
     def __init__(
         self,
         model: str = DEFAULT_MODEL,
         token: str | None = None,
         device: str | None = None,
+        progress: Callable[[float], None] | None = None,
     ) -> None:
         self._model = model
         self._token = token or None
         self._device = device
+        self._progress = progress
         self._pipeline: Any = None
 
     def _load(self) -> Any:
@@ -83,6 +116,16 @@ class PyannoteDiarizer:
             self._pipeline = pipeline.to(torch.device(device))
         return self._pipeline
 
+    def _run(self, pipeline: Any, audio: dict) -> Any:
+        if self._progress is None:
+            return pipeline(audio)
+        try:
+            return pipeline(audio, hook=progress_hook(self._progress))
+        except TypeError as exc:  # a pyannote without `hook`: run as before, without progress
+            if "hook" not in str(exc):
+                raise
+            return pipeline(audio)
+
     def diarize(self, audio_path: Path) -> DiarizationResult:
         import soundfile
         import torch
@@ -91,7 +134,7 @@ class PyannoteDiarizer:
         # Load the audio ourselves (channels, samples) so pyannote does not need torchcodec.
         samples, sample_rate = soundfile.read(str(audio_path), dtype="float32", always_2d=True)
         audio = {"waveform": torch.from_numpy(samples.T.copy()), "sample_rate": sample_rate}
-        output = pipeline(audio)
+        output = self._run(pipeline, audio)
         annotation = getattr(output, "speaker_diarization", output)
         embeddings = getattr(output, "speaker_embeddings", None)
         return result_from_annotation(annotation, embeddings, self._model)
