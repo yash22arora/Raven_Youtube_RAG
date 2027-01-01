@@ -81,3 +81,16 @@ def _no_tiktoken_download(monkeypatch):
     from raven.ingest import types
 
     monkeypatch.setattr(types, "_encoder", _WordEncoder())
+
+
+@pytest.fixture(autouse=True)
+def _limits_for_tests(monkeypatch):
+    """Tests see the limits on (whatever RATE_LIMITS_ENABLED says in a local .env), and API
+    tests get an allow-everything limiter unless they install a real one themselves."""
+    from raven.api.main import app, get_limiter
+    from raven.limits import NoLimits
+
+    monkeypatch.setattr(get_settings(), "rate_limits_enabled", True)
+    app.dependency_overrides[get_limiter] = NoLimits
+    yield
+    app.dependency_overrides.pop(get_limiter, None)

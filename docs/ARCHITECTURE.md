@@ -114,7 +114,7 @@ flowchart TD
         direction TB
         BRIEF["brief build (L1, built)<br/>sections = chapters or ~8 min windows, teaser left out<br/>per section: points + questions -> citation validator<br/>pick 6 points + 5 questions; each question pre-answered by the agent<br/>-> episode_briefs; served on GET /videos/{id}"]
         TRACE["traces (L2, built)<br/>per question: plan, timed steps, searches, evidence,<br/>verdicts, tokens, cost, latency, hashed IP -> traces table; raven traces list / show / stats"]
-        RATE["rate limits (L3)<br/>per hashed IP per day: 10 questions, 1 new video;<br/>global daily spend cap + new-video cap; counted from traces + ingest_jobs"]:::planned
+        RATE["rate limits (L3, built)<br/>per hashed IP per day: 10 paid questions, 1 new video;<br/>$1 daily budget + 5 new videos for everyone; counted from traces,<br/>episode_briefs + ingest_jobs; 429 / 503 + GET /limits"]
         JOBS["add a video (L5; jobs, worker, API built; UI next)<br/>POST /ingest -> ingest_jobs row -> home worker on the Mac polls (outbound only),<br/>claims with SKIP LOCKED, runs check -> captions -> audio -> diarize -> name<br/>-> chunks + embeddings -> chapters -> brief; progress over SSE to a UI stepper; raven worker, raven jobs add / list / show"]:::next
         DEPLOY["live demo (L3)<br/>query side only: hosted Postgres + pgvector, API, web;<br/>ingestion stays on the Mac"]:::planned
         WRITE["write-ups (L4)<br/>README, case study, LinkedIn post, demo video, resume bullets"]:::planned

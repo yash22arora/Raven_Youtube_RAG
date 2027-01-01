@@ -33,6 +33,7 @@ from raven.api.schemas import (
 )
 from raven.citations import format_timestamp, youtube_timestamp_url
 from raven.db import get_engine, get_session, ping
+from raven.limits import Limiter, Verdict
 from raven.models import Diarization, Video
 from raven.models import EpisodeBrief as EpisodeBriefRow
 from raven.models import IngestJob as IngestJobRow
@@ -63,6 +64,28 @@ def get_job_sessions() -> Callable[[], AbstractContextManager[Session]]:
 
 
 JobSessionsDep = Annotated[Callable[[], AbstractContextManager[Session]], Depends(get_job_sessions)]
+
+
+def get_limiter(sessions: JobSessionsDep) -> Limiter:
+    """The rate limits (L3); tests replace it."""
+    return Limiter(sessions)
+
+
+LimiterDep = Annotated[Limiter, Depends(get_limiter)]
+
+
+def _refused(verdict: Verdict) -> JSONResponse:
+    """429 (this IP's limit) or 503 (the daily budget): {detail, retry_at} + Retry-After."""
+    headers = {}
+    if verdict.retry_at is not None:
+        headers["Retry-After"] = str(max(1, int(verdict.retry_at.timestamp() - time.time())))
+    body = {
+        "detail": verdict.message,
+        "retry_at": verdict.retry_at.isoformat() if verdict.retry_at else None,
+    }
+    return JSONResponse(body, status_code=verdict.status, headers=headers)
+
+
 JOB_POLL_S = 2.0  # how often the progress stream re-reads the job
 JOB_STREAM_MAX_S = 15 * 60  # then the stream ends; EventSource reconnects by itself
 AnswererDep = Annotated[Answerer, Depends(get_answerer)]
@@ -78,28 +101,35 @@ def _client_hash(request: Request) -> str | None:
     return hash_client(client_ip(remote, request.headers.get("x-forwarded-for")))
 
 
-@app.post("/ask")
-def ask(body: AskRequest, answerer: AnswererDep, request: Request) -> AskResponse:
-    return answerer.ask(
-        body.question, body.video_ids, body.speaker, client_hash=_client_hash(request)
-    )
+@app.post("/ask", responses={429: {}, 503: {}})
+def ask(body: AskRequest, answerer: AnswererDep, limiter: LimiterDep, request: Request):
+    client = _client_hash(request)
+    verdict = limiter.question(client)
+    if not verdict.allowed:
+        return _refused(verdict)
+    return answerer.ask(body.question, body.video_ids, body.speaker, client_hash=client)
 
 
 _DONE = object()
 
 
-@app.get("/ask/stream")
+@app.get("/ask/stream", response_model=None, responses={429: {}, 503: {}})
 async def ask_stream(
     answerer: AnswererDep,
+    limiter: LimiterDep,
     request: Request,
     question: str = Query(min_length=1),
     video_ids: Annotated[list[str] | None, Query()] = None,
     speaker: str | None = None,
-) -> EventSourceResponse:
-    """Status events as the agent moves, then the validated answer (never unvalidated text)."""
+) -> EventSourceResponse | JSONResponse:  # the stream, or a 429 / 503
+    """Status events as the agent moves, then the validated answer (never unvalidated text).
+    Over a limit: a 429 / 503 JSON response instead of a stream."""
+    client = _client_hash(request)
+    verdict = await asyncio.to_thread(limiter.question, client)
+    if not verdict.allowed:  # a plain 429 / 503 response, before any stream starts
+        return _refused(verdict)
     loop = asyncio.get_running_loop()
     events: queue.Queue = queue.Queue()
-    client = _client_hash(request)
 
     def work() -> None:
         try:
@@ -257,13 +287,19 @@ def _job(session: Session, row: IngestJobRow) -> IngestJob:
 
 
 @app.post("/ingest", status_code=202, responses={200: {}, 400: {}, 429: {}})
-def ingest(body: IngestRequest, session: SessionDep, request: Request):
+def ingest(body: IngestRequest, session: SessionDep, limiter: LimiterDep, request: Request):
     """Add a video: queue it for the home worker. 202 queued; 200 if it is already in Raven or
-    already queued; 400 for anything that isn't a YouTube video link; 429 over today's limit."""
+    already queued; 400 for anything that isn't a YouTube video link; 429 over today's limit;
+    503 when the day's budget is spent."""
     try:
         r = jobs.submit(session, body.url, _client_hash(request))
     except jobs.BadLink as exc:
         raise HTTPException(400, str(exc)) from exc
+    if r.outcome == "queued":
+        verdict = limiter.new_video()
+        if not verdict.allowed:
+            session.rollback()
+            return _refused(verdict)
     session.commit()
     out = IngestResponse(
         outcome=r.outcome,
@@ -324,3 +360,10 @@ async def ingest_events(job_id: str, sessions: JobSessionsDep) -> EventSourceRes
             await asyncio.sleep(JOB_POLL_S)
 
     return EventSourceResponse(stream())
+
+
+@app.get("/limits")
+def limits(limiter: LimiterDep, request: Request) -> dict:
+    """What this visitor has left today: {enabled, questions_per_day, questions_left,
+    new_videos_per_day, new_videos_left, resting, resets_at}."""
+    return limiter.usage(_client_hash(request))

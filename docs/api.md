@@ -37,6 +37,8 @@ POST /ingest             {url}  -> IngestResponse  (202 queued | 200 already in 
 GET  /ingest             -> [IngestJob]  (queued / running, plus ones that ended in the last 24 h)
 GET  /ingest/{job_id}    -> IngestJob (404 if unknown)
 GET  /ingest/{job_id}/events                                          (server-sent events)
+GET  /limits             -> {enabled, questions_per_day, questions_left, new_videos_per_day,
+                             new_videos_left, resting, resets_at}
 ```
 
 ### AskResponse
@@ -126,6 +128,22 @@ IngestJob      {job_id, youtube_video_id, title | null, status: "queued"|"runnin
   The stream ends by itself after 15 min; `EventSource` reconnects, so a long job just keeps
   streaming. Put the job id in the page URL so a viewer can leave and come back.
 
+### Rate limits
+
+Per IP per day: **10 questions** that cost money (an answer served entirely from the caches, such
+as a brief's suggested question, is free and doesn't count) and **1 new video**. For everyone
+together: 5 new videos a day and a **$1 daily budget**. The day resets at midnight IST.
+
+- Over this visitor's limit: **429** `{detail, retry_at}` + a `Retry-After` header (seconds), on
+  `POST /ask`, `GET /ask/stream` (a JSON response instead of a stream) and `POST /ingest`
+  (which answers `IngestResponse` with `outcome: "limited"` for the video limits).
+- Budget spent: **503** `{detail, retry_at}` on `/ask`, `/ask/stream` and a *new* video on
+  `/ingest` ("Raven ... is resting"). Videos already in Raven still open (`existing_video`).
+- `detail` is a sentence to show as is; show `retry_at` in the viewer's local time.
+- `GET /limits` tells the UI what's left, to show quietly (e.g. "7 questions left today") and to
+  disable the add-a-video box when `new_videos_left` is 0. `enabled: false` means no limits
+  (local development, `RATE_LIMITS_ENABLED=false`).
+
 ### Traces
 
 Every `/ask` and `/ask/stream` question is stored as a trace (`traces` table; see
@@ -140,3 +158,5 @@ never the IP itself.
 - 31 Dec 2026: no contract change; `answer_id` is now also the trace id (`raven traces show`).
 - 1 Jan 2027: `POST /ingest`, `GET /ingest`, `GET /ingest/{job_id}`, `GET /ingest/{job_id}/events`
   (add a video, with live pipeline progress); `started_at` on the job and on the running step.
+- 1 Jan 2027: rate limits: 429 / 503 `{detail, retry_at}` on `/ask`, `/ask/stream`, `/ingest`;
+  `GET /limits`.

@@ -31,6 +31,12 @@ the UI stepper.
 progress for the stepper, and the add-a-video API (`/ingest`, contract in `docs/api.md`). 797
 tests pass. Next: the UI.
 
+**1 Jan, afternoon:** committed L5 parts 2 and 3 (`0c4c9c7`, `81387ea`). The web UI is being
+built by another agent from `docs/handoff/web-add-a-video.md` (not committed). Built, not
+committed: parallel brief calls (6 at a time) and the rate limits (`raven.limits`, 429 / 503,
+`GET /limits`). 808 tests pass. Next: measure the brief on the next real job; then the deploy
+shortlist (L3) and Yash's hosting decisions.
+
 ## 31 Dec, late: L2 traces built; brief quotes trimmed, not dropped
 
 **Briefs (Exp 2 in `docs/experiments/briefs.md`):** `brief_v2` questions now cover what the

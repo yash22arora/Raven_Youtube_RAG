@@ -164,8 +164,11 @@ def submit(
     if existing is not None:
         return Submission("existing_job", video_id, existing, "Already being added.")
     since = day_start(now)
-    if client_hash is not None and (
-        jobs_since(session, since, client_hash) >= settings.new_videos_per_ip_day
+    limits = settings.rate_limits_enabled
+    if (
+        limits
+        and client_hash is not None
+        and jobs_since(session, since, client_hash) >= settings.new_videos_per_ip_day
     ):
         return Submission(
             "limited",
@@ -173,7 +176,7 @@ def submit(
             message=f"You can add {settings.new_videos_per_ip_day} new video a day.",
             retry_at=next_reset(now),
         )
-    if jobs_since(session, since) >= settings.new_videos_per_day:
+    if limits and jobs_since(session, since) >= settings.new_videos_per_day:
         return Submission(
             "limited",
             video_id,
