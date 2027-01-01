@@ -146,9 +146,45 @@ def test_the_cost_guard_stops_reading_sections(db_session, episode):
     ]
     db_session.flush()
     model = FakeModel(section={"points": [], "questions": []}, pick={}, tokens=(100_000, 0))
-    _, row = build_and_store(db_session, episode, BriefBuilder(model, None, max_cost_usd=0.01))
+    builder = BriefBuilder(model, None, max_cost_usd=0.01, parallel=1)
+    _, row = build_and_store(db_session, episode, builder)
     assert row.stats["sections"] == 2 and row.stats["sections_read"] == 1
     assert row.stats["stopped_early"] is True
+
+
+def test_in_parallel_the_cost_guard_is_checked_between_waves(db_session, episode):
+    episode.chapters = [
+        {"start": 839.0, "end": 900.0, "title": "Myth"},
+        {"start": 900.0, "end": 963.0, "title": "Answer"},
+    ]
+    db_session.flush()
+    model = FakeModel(section={"points": [], "questions": []}, pick={}, tokens=(100_000, 0))
+    builder = BriefBuilder(model, None, max_cost_usd=0.01, parallel=2)
+    _, row = build_and_store(db_session, episode, builder)
+    # both sections go out in the first wave, before any cost is known: the guard can only
+    # stop the next wave (so a brief may overshoot its cap by up to one wave of calls)
+    assert row.stats["sections"] == 2 and row.stats["sections_read"] == 2
+    assert row.stats["stopped_early"] is False
+
+
+def test_parallel_and_in_order_builds_give_the_same_brief(db_session, episode):
+    episode.chapters = [
+        {"start": 839.0, "end": 900.0, "title": "Myth"},
+        {"start": 900.0, "end": 963.0, "title": "Answer"},
+    ]
+    db_session.flush()
+    rows = []
+    for parallel in (1, 4):
+        model = FakeModel(
+            section=section_answer(), pick={"points": ["P1", "P3"], "questions": ["Q2"]}
+        )
+        rows.append(
+            build_and_store(
+                db_session, episode, BriefBuilder(model, answered, parallel=parallel), redo=True
+            )[1]
+        )
+        rows[-1] = (rows[-1].headline, rows[-1].points, rows[-1].questions)
+    assert rows[0] == rows[1]
 
 
 def test_the_api_serves_the_brief(db_session, episode):

@@ -21,6 +21,8 @@ Flow for one video (B1-B6; the tests check each one):
   B5. Each picked question is asked once through the real agent, restricted to this video. A
       question the agent abstains on is dropped, so a suggestion never leads to "not discussed",
       and tapping one later is answered from the LLM cache.
+  Section calls and pre-answers run `brief_parallel` at a time (6): a first build went from
+      2 min 20 s one after another. The answerer must then be thread-safe (`thread_safe_answerer`).
   B6. A cost guard stops the section calls past `brief_max_cost_usd` (the brief is then built
       from the sections read so far).
 
@@ -31,6 +33,7 @@ through the same rules as an answer's citations, so a card shows the same speake
 import hashlib
 import re
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -139,8 +142,10 @@ class BriefBuilder:
         points: int | None = None,
         questions: int | None = None,
         max_cost_usd: float | None = None,
+        parallel: int | None = None,
     ) -> None:
         settings = get_settings()
+        self.parallel = max(1, parallel if parallel is not None else settings.brief_parallel)
         self.model = model
         self.model_name = getattr(model, "model", "") or settings.brief_model
         self.answerer = answerer
@@ -186,15 +191,7 @@ class BriefBuilder:
         stats["sections"] = len(sections)
         points: list[Candidate] = []
         questions: list[Candidate] = []
-        for section in sections:  # B1-B3
-            if self._cost() > self.max_cost:  # B6
-                stats["stopped_early"] = True
-                break
-            block = self._section_block(ctx, section, teasers)
-            if block is None:
-                continue
-            stats["sections_read"] += 1
-            raw = self.model(SECTION_SYSTEM, self._section_prompt(ctx, section, block, highlights))
+        for section, block, raw in self._read_sections(ctx, sections, teasers, highlights, stats):
             raw = raw if isinstance(raw, dict) else {}
             drafted = self._points(raw, block)
             stats["points_drafted"] += len(drafted)
@@ -228,6 +225,35 @@ class BriefBuilder:
         )
 
     # ------------------------------------------------------------------ sections
+
+    def _read_sections(
+        self,
+        ctx: VideoContext,
+        sections: list[Section],
+        teasers: list[tuple[float, float]],
+        highlights: list[tuple[float, float]],
+        stats: dict,
+    ) -> list[tuple[Section, Any, Any]]:
+        """B1-B3 + B6: one section call per section, `parallel` at a time, in waves; the cost
+        guard is checked before each wave. Results come back in section order, so the points'
+        ids and the brief don't depend on which call finished first."""
+        todo = [
+            (section, block)
+            for section in sections
+            if (block := self._section_block(ctx, section, teasers)) is not None
+        ]
+        done: list[tuple[Section, Any, Any]] = []
+        with ThreadPoolExecutor(max_workers=self.parallel) as pool:
+            for i in range(0, len(todo), self.parallel):
+                if self._cost() > self.max_cost:
+                    stats["stopped_early"] = True
+                    break
+                wave = todo[i : i + self.parallel]
+                prompts = [self._section_prompt(ctx, s, b, highlights) for s, b in wave]
+                answers = list(pool.map(lambda p: self.model(SECTION_SYSTEM, p), prompts))
+                done += [(s, b, raw) for (s, b), raw in zip(wave, answers, strict=True)]
+        stats["sections_read"] = len(done)
+        return done
 
     def _section_block(
         self, ctx: VideoContext, section: Section, teasers: Sequence[tuple]
@@ -372,8 +398,10 @@ class BriefBuilder:
             return questions
         stats["preanswered"] = True
         kept, cost = [], 0.0
-        for q in questions:
-            response = self.answerer(q.text, [ctx.youtube_id])
+        answerer = self.answerer
+        with ThreadPoolExecutor(max_workers=self.parallel) as pool:  # the answerer must be
+            responses = list(pool.map(lambda q: answerer(q.text, [ctx.youtube_id]), questions))
+        for q, response in zip(questions, responses, strict=True):  # thread-safe if parallel > 1
             cost += float(getattr(getattr(response, "usage", None), "cost_usd", 0.0) or 0.0)
             if getattr(response, "status", "") == "answered" and response.citations:
                 kept.append(q)
@@ -392,6 +420,25 @@ class BriefBuilder:
 
 
 # ---------------------------------------------------------------------- database
+
+
+def thread_safe_answerer(
+    sessions: Callable[[], Any], commit: bool = True
+) -> Callable[[str, list[str]], Any]:
+    """An answerer for `_preanswer` that runs each question through its own agent and session, so
+    several can run at once (an agent's session must not be shared between threads)."""
+
+    def answer(question: str, video_ids: list[str]) -> Any:
+        from raven.answers.factory import build_agent
+
+        with sessions() as session:
+            agent, _, _ = build_agent(session)
+            response = agent.ask(question, video_ids=video_ids)
+            if commit:
+                session.commit()  # keep the LLM and embedding caches
+            return response
+
+    return answer
 
 
 def load_inputs(session: Session, video: Video) -> tuple[VideoContext | None, list[Hit]]:

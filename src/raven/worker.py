@@ -414,18 +414,16 @@ class PipelineStages:
         session.commit()
 
     def brief(self, session: Session, ctx: dict, report: Report) -> None:
-        from raven.answers.factory import build_agent
-        from raven.briefs.build import BriefBuilder, build_and_store
+        from sqlalchemy.orm import sessionmaker
+
+        from raven.briefs.build import BriefBuilder, build_and_store, thread_safe_answerer
         from raven.llm import DBCachedJSON, OpenAIJSON
 
         video = self._video(session, ctx)
-        agent, _, _ = build_agent(session)
-
-        def answerer(question: str, video_ids: list[str]):
-            return agent.ask(question, video_ids=video_ids)
-
+        # the suggested questions are pre-answered in parallel, each with its own session
+        sessions = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
         model = DBCachedJSON(OpenAIJSON(get_settings().brief_model), session)
-        build_and_store(session, video, BriefBuilder(model, answerer))
+        build_and_store(session, video, BriefBuilder(model, thread_safe_answerer(sessions)))
         session.commit()
 
 

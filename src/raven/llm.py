@@ -8,6 +8,7 @@ already seen.
 
 import hashlib
 import json
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -42,12 +43,14 @@ class JSONModel(Protocol):
 
 
 class OpenAIJSON:
-    """One chat completion in JSON mode per call; `usage` adds up the tokens paid for."""
+    """One chat completion in JSON mode per call; `usage` adds up the tokens paid for. Safe to call
+    from several threads (the brief builder does)."""
 
     def __init__(self, model: str | None = None, client: Any | None = None) -> None:
         self.model = model or get_settings().question_model
         self._client = client
         self.usage = Usage()
+        self._lock = threading.Lock()
 
     def _get_client(self) -> Any:
         if self._client is None:
@@ -67,10 +70,11 @@ class OpenAIJSON:
             **kwargs,
         )
         u = response.usage
-        self.usage = Usage(
-            self.usage.input_tokens + (u.prompt_tokens if u else 0),
-            self.usage.output_tokens + (u.completion_tokens if u else 0),
-        )
+        with self._lock:
+            self.usage = Usage(
+                self.usage.input_tokens + (u.prompt_tokens if u else 0),
+                self.usage.output_tokens + (u.completion_tokens if u else 0),
+            )
         try:
             return json.loads(response.choices[0].message.content or "{}")
         except json.JSONDecodeError:
@@ -114,26 +118,33 @@ class FileCachedJSON:
 
 
 class DBCachedJSON:
-    """Like FileCachedJSON, but the answers live in Postgres (`llm_cache`), for the pipeline."""
+    """Like FileCachedJSON, but the answers live in Postgres (`llm_cache`), for the pipeline.
+
+    Safe to call from several threads sharing one session: the session is only touched under a
+    lock, and the model call itself runs outside it (so calls overlap)."""
 
     def __init__(self, inner: Any, session: Any) -> None:
         self.inner = inner
         self.model = getattr(inner, "model", "")
         self.session = session
         self.hits = self.misses = 0
+        self._lock = threading.Lock()
 
     def __call__(self, system: str, user: str) -> dict:
         from raven.models import LLMCache
 
         key = hashlib.sha256(f"{system}\n{user}".encode()).hexdigest()
-        row = self.session.get(LLMCache, (self.model, key))
-        if row is not None:
-            self.hits += 1
-            return row.answer
+        with self._lock:
+            row = self.session.get(LLMCache, (self.model, key))
+            if row is not None:
+                self.hits += 1
+                return row.answer
         answer = self.inner(system, user)
-        self.misses += 1
-        self.session.add(LLMCache(model=self.model, prompt_hash=key, answer=answer))
-        self.session.flush()
+        with self._lock:
+            self.misses += 1
+            if self.session.get(LLMCache, (self.model, key)) is None:  # another thread, same prompt
+                self.session.add(LLMCache(model=self.model, prompt_hash=key, answer=answer))
+                self.session.flush()
         return answer
 
     @property

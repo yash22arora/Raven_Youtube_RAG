@@ -1460,8 +1460,12 @@ def brief_build(
     ] = 1.0,
 ) -> None:
     """Build briefs (~$0.02-0.05 an episode with pre-answering; LLM answers are cached)."""
-    from raven.answers.factory import build_agent
-    from raven.briefs.build import BriefBuilder, build_and_store, videos_needing_briefs
+    from raven.briefs.build import (
+        BriefBuilder,
+        build_and_store,
+        thread_safe_answerer,
+        videos_needing_briefs,
+    )
     from raven.llm import DBCachedJSON, OpenAIJSON
 
     if not video and not missing:
@@ -1471,13 +1475,8 @@ def brief_build(
     total = 0.0
     with open_session() as session:
         model = DBCachedJSON(OpenAIJSON(settings.brief_model), session)
-        answerer = None
-        if preanswer:
-            agent, _, _ = build_agent(session)
-
-            def answerer(question: str, video_ids: list[str]):
-                return agent.ask(question, video_ids=video_ids)
-
+        # pre-answers run in parallel, each with its own agent and session
+        answerer = thread_safe_answerer(open_session) if preanswer else None
         builder = BriefBuilder(model, answerer)
         if video:
             targets = list(session.scalars(select(Video).where(Video.youtube_video_id.in_(video))))

@@ -94,3 +94,14 @@ Total $0.014 (Exp 2: $0.041; this time the pre-answers were cached too).
 trim, so they don't count as sentence ends either. Words are untouched and the validator ignores
 punctuation, so quotes stay verbatim. Briefs are good enough for the MVP; next is showing them on
 the episode page.
+
+## Change (1 Jan 2027, not measured yet): parallel calls
+
+The first real add-a-video job spent 2 min 20 s on its brief (`docs/experiments/ingest-jobs.md`),
+all of it waiting on LLM calls made one after another. Now the section calls go out 6 at a time
+(`brief_parallel`), in waves, and the suggested questions are pre-answered 6 at a time, each with
+its own agent and database session. The cost guard is checked between waves, so a brief can
+overshoot `brief_max_cost_usd` by at most one wave of calls. The brief itself is the same: results
+are put back in section order (a test builds one brief both ways and compares). To measure: the
+brief stage's time on the next real job, or `raven brief build --video ID --redo --no-preanswer`
+on an episode whose section prompts aren't cached.

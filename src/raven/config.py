@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     brief_model: str = "gpt-4.1-mini"
     brief_points: int = 6  # summary points kept per episode
     brief_questions: int = 5  # suggested questions kept per episode
+    brief_parallel: int = 6  # LLM calls in flight at once while building a brief (1 = in order)
     brief_max_cost_usd: float = 0.30  # stop building one episode's brief past this (a 4.5 h
     # episode needs ~3x an 80-min one, ~$0.15; below the cap the brief would miss its last hours)
     # Traces + rate limits (raven.traces)
