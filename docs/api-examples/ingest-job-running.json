@@ -5,7 +5,7 @@
   "status": "running",
   "stage": "diarize",
   "stage_progress": 0.42,
-  "message": "The slow part: pyannote listens to the whole episode.",
+  "message": "The slow part: pyannote is speed-listening to the whole episode, far faster than any human could.",
   "steps": [
     {
       "name": "check",

@@ -349,7 +349,10 @@ class PipelineStages:
         from raven.speakers.pipeline import diarize_videos
 
         video = self._video(session, ctx)
-        message = "The slow part: pyannote listens to the whole episode."
+        message = (
+            "The slow part: pyannote is speed-listening to the whole episode, "
+            "far faster than any human could."
+        )
         report(0.0, message)
         r = diarize_videos(
             session,
