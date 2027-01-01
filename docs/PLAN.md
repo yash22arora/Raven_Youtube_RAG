@@ -237,6 +237,14 @@ names in the metadata); `voice_clip` picks a few seconds of only that voice from
 `POST /admin/videos/{id}/voices/{label}` (verified, profile, re-tag, brief rebuilt in the
 background); `VideoDetail.unnamed_voices`. UI: handoff section 6.
 
+**Less manual naming (1 Jan, Yash):** face recognition is dropped for good (it can't name a face
+without a reference either, vision models won't identify people, and it would duplicate voice
+profiles); reading on-screen name captions is post-MVP. Built instead: a strong suggestion is
+applied as `probable` (a voice-profile match, or a guess with confidence >= 0.8 whose name is
+in the title / description / chapters; migration 0013 `suggestion_confidence`); the admin
+confirms or rejects probable names at `/admin/review` (one click each); verifying a voice names
+the same person's matching voice in other videos (`spread_voice_profiles`). UI: handoff 6b.
+
 ### Observability: own traces vs Langfuse (1 Jan 2027)
 
 Our `traces` table stays either way: rate limits and the spend cap read it on every request, in

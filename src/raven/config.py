@@ -50,6 +50,10 @@ class Settings(BaseSettings):
     # Limits (L3 / L5, decided 1 Jan 2027). A "day" starts at midnight in limits_timezone.
     rate_limits_enabled: bool = True  # RATE_LIMITS_ENABLED=false for local development
     admin_token: str = ""  # X-Admin-Token for /admin (the speaker check); empty = admin off
+    # A speaker-check guess this sure, whose name is in the title / description / chapters, is
+    # applied as `probable` (shown as "probably X"; the admin confirms or rejects it). A voice
+    # matching a saved profile always is. 1.1 = never.
+    auto_probable_confidence: float = 0.8
     limits_timezone: str = "Asia/Kolkata"
     questions_per_ip_day: int = 10  # questions that cost money; fully cached ones are free
     new_videos_per_ip_day: int = 1

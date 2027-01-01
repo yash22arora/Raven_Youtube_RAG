@@ -282,6 +282,7 @@ def get_video(video_id: str, session: SessionDep) -> VideoDetail:
         chapters=chapters,
         brief=brief,
         unnamed_voices=len(voices_to_check(session, video)) if diarized else 0,
+        unconfirmed_voices=sum(1 for r in rows if r.attribution == "probable"),
     )
 
 

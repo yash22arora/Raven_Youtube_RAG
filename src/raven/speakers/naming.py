@@ -23,6 +23,7 @@ Proposals are "probable"; they never overwrite a verified name (the caller's job
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 import numpy as np
 
@@ -434,8 +435,22 @@ or the guest because of it. The thumbnail-style title and the topic can point to
 they are about. If the lines do not point to anyone, give null. Also list every person the \
 title, description and chapters name.
 
+Give each guess a confidence from 0 to 1: 0.9 or more only when the lines leave little doubt \
+(the voice introduces itself, is addressed by name, or tells that person's story); lower when \
+it rests on the topic alone.
+
 Answer with JSON only: {"people": ["<name>", ...], "voices": {"SPEAKER_xx": {"name": "<name>" \
-or null, "reason": "<one short sentence>"}, ...}}"""
+or null, "reason": "<one short sentence>", "confidence": <0-1>}, ...}}"""
+
+
+class Guess(NamedTuple):
+    """The speaker check's guess for one voice. `in_metadata`: the name is in the title,
+    description or chapters (not only in the opening lines)."""
+
+    name: str
+    reason: str
+    confidence: float = 0.0
+    in_metadata: bool = False
 
 
 def suggest_names(
@@ -446,7 +461,7 @@ def suggest_names(
     model: Callable[[str, str], dict],
     opening: str = "",
     taken: Sequence[str] = (),
-) -> tuple[list[str], dict[str, tuple[str, str]]]:
+) -> tuple[list[str], dict[str, Guess]]:
     """For the speaker check: (people the metadata names, label -> (guess, reason)). Every name
     must appear in the title, description, chapters or opening (_grounded); names already on
     another voice of the video aren't guessed again, and one guess names one voice."""
@@ -465,7 +480,7 @@ def suggest_names(
         if name and _grounded(name, metadata) and name not in people:
             people.append(name)
     voices = answer.get("voices") if isinstance(answer.get("voices"), dict) else {}
-    guesses: dict[str, tuple[str, str]] = {}
+    guesses: dict[str, Guess] = {}
     used = {t.lower() for t in taken}
     wanted = {x.label for x in labels}
     for label, item in sorted(voices.items(), key=lambda kv: kv[0]):
@@ -478,5 +493,11 @@ def suggest_names(
         if name.lower() in used or not _grounded(name, evidence):
             continue
         used.add(name.lower())
-        guesses[label] = (name, str(reason or "").strip()[:300])
+        try:
+            confidence = max(0.0, min(1.0, float(item.get("confidence") or 0.0)))
+        except (TypeError, ValueError):
+            confidence = 0.0
+        guesses[label] = Guess(
+            name, str(reason or "").strip()[:300], confidence, _grounded(name, metadata)
+        )
     return people, guesses

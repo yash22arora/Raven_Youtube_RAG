@@ -200,6 +200,8 @@ class VideoSpeaker(Base):
     # speaker check (never applied, never in answers); cleared once the voice is named.
     suggested_name: Mapped[str | None] = mapped_column(String(200))
     suggestion_reason: Mapped[str | None] = mapped_column(Text)
+    # how sure the guess is (0-1); a strong guess is also applied as `probable` (auto_probable)
+    suggestion_confidence: Mapped[float | None] = mapped_column(Float)
 
     person: Mapped[Person | None] = relationship()
 

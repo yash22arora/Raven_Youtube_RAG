@@ -91,7 +91,14 @@ rest go to the LLM, which is told to judge by what the voice says, never by how 
 The same holds when the admin opens an older video for the first time. The admin (header
 `X-Admin-Token` = `ADMIN_TOKEN`) listens to a clip on the episode page and names the voice:
 `verified`, voice profile saved, chunks re-tagged, brief rebuilt. Prefer this over
-`speakers set-name`; the CLI is still there for batches. Contract: `docs/api.md`, "The speaker
+`speakers set-name`; the CLI is still there for batches.
+
+A strong guess is applied as `probable` without anyone: a voice-profile match, or a guess with
+confidence >= 0.8 (`AUTO_PROBABLE_CONFIDENCE`; 1.1 switches it off) whose name is in the title,
+description or chapters. Never a name found only in the transcript, never an unlinked one.
+Probable names don't feed voice profiles. The admin confirms or rejects them at
+`/admin/review`; verifying a voice also names that person's matching voice in other videos
+(`spread_voice_profiles`). Contract: `docs/api.md`, "The speaker
 check (admin)".
 
 ## Rules that matter

@@ -41,6 +41,10 @@ shortlist (L3) and Yash's hosting decisions.
 voices from the UI, admin only, `ADMIN_TOKEN`): migration 0012, stored guesses, clips, `/admin`
 endpoints, `unnamed_voices`; 820 tests pass. UI: handoff section 6 (web agent).
 
+**Evening, 1 Jan:** strong suggestions become `probable` on their own; `/admin/review` to confirm
+or reject; verifying a voice spreads to other videos (837 tests). UI: handoff 6b. Next: the demo
+corpus shortlist, then hosting.
+
 ## 31 Dec, late: L2 traces built; brief quotes trimmed, not dropped
 
 **Briefs (Exp 2 in `docs/experiments/briefs.md`):** `brief_v2` questions now cover what the

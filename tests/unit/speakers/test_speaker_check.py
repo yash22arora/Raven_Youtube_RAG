@@ -35,7 +35,9 @@ def test_guesses_grounded_in_the_metadata_are_kept_with_their_reason():
     )
     people, guesses = suggest_names(VOICES, TITLE, DESCRIPTION, [], model)
     assert people == ["Nithin Kamath", "Bryan Johnson", "Nikhil Kamath"]  # Musk isn't in it
-    assert guesses == {"SPEAKER_00": ("Bryan Johnson", "Speaks 64%; Don't Die is his.")}
+    assert {k: (g.name, g.reason) for k, g in guesses.items()} == {
+        "SPEAKER_00": ("Bryan Johnson", "Speaks 64%; Don't Die is his.")
+    }
     assert model.seen[0][0] == SUGGEST_PROMPT
 
 
@@ -61,7 +63,9 @@ def test_a_name_already_on_a_voice_or_guessed_twice_is_not_offered_again():
         }
     )
     _, guesses = suggest_names(VOICES, TITLE, DESCRIPTION, [], model, taken=["Nikhil Kamath"])
-    assert guesses == {"SPEAKER_00": ("Bryan Johnson", "a")}
+    assert {k: (g.name, g.reason) for k, g in guesses.items()} == {
+        "SPEAKER_00": ("Bryan Johnson", "a")
+    }
     assert "Already named in this video (not these): Nikhil Kamath" in model.seen[0][1]
     _, none = suggest_names(
         VOICES[:1],
@@ -93,3 +97,20 @@ def test_the_clip_is_a_few_seconds_of_the_longest_turn_after_a_lead_in():
     assert voice_clip(turns, "SPEAKER_00") == (36.5, 44.5)
     assert voice_clip(turns, "SPEAKER_01") == (30.0, 35.0)  # short: all of it
     assert voice_clip(turns, "SPEAKER_09") is None
+
+
+def test_a_guess_carries_its_confidence_and_whether_the_details_name_it():
+    model = model_saying(
+        {
+            "voices": {
+                "SPEAKER_00": {"name": "Bryan Johnson", "reason": "r", "confidence": 0.9},
+                "SPEAKER_02": {"name": "Rahul Rao", "reason": "r", "confidence": "high"},
+            }
+        }
+    )
+    _, guesses = suggest_names(
+        VOICES, TITLE, DESCRIPTION, [], model, opening="Welcome, Rahul Rao, to the show."
+    )
+    assert guesses["SPEAKER_00"].confidence == 0.9 and guesses["SPEAKER_00"].in_metadata
+    rahul = guesses["SPEAKER_02"]  # named only in the opening lines; junk confidence -> 0
+    assert (rahul.confidence, rahul.in_metadata) == (0.0, False)

@@ -45,6 +45,9 @@ GET  /admin/check                              -> {admin: true}
 GET  /admin/videos/{video_id}/voices           -> VoicesView
 POST /admin/videos/{video_id}/voices/{label}   {name, same_person?: bool} -> VoicesView
                                                (400 bad label, 409 name already on a voice)
+POST /admin/videos/{video_id}/voices/{label}/confirm   -> VoicesView (409: no probable name)
+POST /admin/videos/{video_id}/voices/{label}/reject    -> VoicesView
+GET  /admin/review                             -> Review (everything waiting, all videos)
 ```
 
 ### AskResponse
@@ -157,10 +160,28 @@ listens to a short clip and names them from the UI. `VideoDetail.unnamed_voices`
 many voices are still waiting, so the episode page knows when to offer "Who is this?".
 
 ```
-VoicesView   {video_id, title, people: [str], named: [str], voices: [VoiceToCheck]}
-VoiceToCheck {label: "SPEAKER_00", seconds, share: 0-1, clip: {start, end} | null,
-              suggested_name | null, reason | null}
+VoicesView    {video_id, title, people: [str], named: [str], voices: [VoiceToCheck],
+               probable: [ProbableVoice]}
+VoiceToCheck  {label: "SPEAKER_00", seconds, share: 0-1, clip: {start, end} | null,
+               suggested_name | null, reason | null}
+ProbableVoice {label, name, method: "voice"|"llm", confidence: 0-1, reason | null, seconds,
+               clip: {start, end} | null}
+Review        {probable: [ProbableVoice + {video_id, title}],
+               unnamed: [{video_id, title, voices: int}]}
 ```
+
+- **Applied without you ("probable"):** a voice matching a saved voice profile, or a guess the
+  pipeline is sure of (confidence >= 0.8, `AUTO_PROBABLE_CONFIDENCE`) whose name is in the title,
+  description or chapters, is named `probable` straight away. It shows publicly as a probable
+  name (like any probable name today) and never feeds a voice profile. It is listed in
+  `probable` for you: **confirm** (-> verified, the voice profile is saved) or **reject** (-> back
+  to unknown; the name stays offered as `suggested_name`, no longer applied). Both rebuild the
+  brief. `VideoDetail.unconfirmed_voices` (public) counts them, for an admin "Confirm names".
+- **Verify once, named everywhere:** naming or confirming a voice saves that person's voice
+  profile and names clearly matching unknown voices in other videos (`probable`, method voice);
+  their briefs are rebuilt too.
+- **`GET /admin/review`** is the one place to work through: every probable name across videos
+  (newest first) and the videos that still have voices to name.
 
 - `voices`: unknown voices that speak at least 20 s, longest first. `clip` is a few seconds of
   only that voice: play it with the YouTube player (`start` / `end` in seconds); the audio itself
@@ -193,3 +214,5 @@ never the IP itself.
 - 1 Jan 2027: rate limits: 429 / 503 `{detail, retry_at}` on `/ask`, `/ask/stream`, `/ingest`;
   `GET /limits`.
 - 1 Jan 2027: the speaker check: `/admin/...` (X-Admin-Token) and `VideoDetail.unnamed_voices`.
+- 1 Jan 2027: probable names from strong guesses; `/admin/.../confirm`, `/reject`, `/admin/review`;
+  `VideoDetail.unconfirmed_voices`; `VoicesView.probable`.

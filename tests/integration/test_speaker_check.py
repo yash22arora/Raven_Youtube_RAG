@@ -74,7 +74,7 @@ def test_a_voice_that_matches_a_saved_profile_is_suggested_by_it_not_guessed(db_
     r = rows(db_session)
     assert r["SPEAKER_00"].suggested_name == "Nikhil Kamath"
     assert "voice matches Nikhil Kamath's saved voice profile" in r["SPEAKER_00"].suggestion_reason
-    assert out["SPEAKER_00"][0] == "Nikhil Kamath"
+    assert out["SPEAKER_00"].name == "Nikhil Kamath" and out["SPEAKER_00"].method == "voice"
     # the matched voice never reaches the LLM, and its name is not guessed again for another
     assert "\nSPEAKER_00:" not in asked[0] and "\nSPEAKER_01:" in asked[0]
     assert "Already named in this video (not these): Nikhil Kamath" in asked[0]

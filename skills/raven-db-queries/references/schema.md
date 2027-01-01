@@ -1,4 +1,4 @@
-# Schema reference (as of migration 0012)
+# Schema reference (as of migration 0013)
 
 | Table | Key columns |
 |---|---|
@@ -10,7 +10,7 @@
 | `llm_cache` | (model, prompt_hash) primary key, answer jsonb, created_at: every paid LLM answer (labels, plans, drafts, reranks, briefs) |
 | `embedding_cache` | model, text_sha256, embedding |
 | `diarizations` | video_id (unique), model, turns (JSONB: start, end, label) |
-| `video_speakers` | video_id, label, person_id, attribution (verified/probable/unknown), method (manual/llm/voice), confidence, embedding, speaking_seconds, role (host / guest / ...), role_confidence, role_signal, suggested_name + suggestion_reason (the speaker check's guess for an unknown voice; admin-only, never applied) |
+| `video_speakers` | video_id, label, person_id, attribution (verified/probable/unknown), method (manual/llm/voice), confidence, embedding, speaking_seconds, role (host / guest / ...), role_confidence, role_signal, suggested_name + suggestion_reason + suggestion_confidence (the speaker check's guess; a strong one is also applied as `probable`) |
 | `channel_hosts` | (channel_id, person_id) primary key, role (default host), created_at: who hosts a channel (role rules) |
 | `people` | name (unique), voice_embedding, voice_samples |
 | `chunk_claims` | chunk_id, entity, ticker, stance, topic, claim, evidence_type (Phase 4) |

@@ -908,11 +908,14 @@ def suggest_voices(
     model: Callable[[str, str], dict],
     unlinked: dict[str, str] | None = None,
     merge_gap: float = MERGE_GAP_SECONDS,
-) -> dict[str, tuple[str, str]]:
+) -> dict[str, "Suggestion"]:
     """Store who each voice to check probably is (`suggested_name`, `suggestion_reason`) and the
     people the metadata names (`videos.people_mentioned`). A name the naming step proposed but
     couldn't tie to the voice (`unlinked`) is kept as the suggestion; the others get one extra
-    LLM guess. Nothing here names anyone: only the admin's confirmation does."""
+    LLM guess. A strong suggestion (a saved voice profile matches, or a confident guess whose name
+    is in the title / description / chapters) is also applied as `probable`, and the video
+    re-tagged; the admin confirms or rejects it in the review. Only confirmation makes a name
+    `verified`."""
     unlinked = unlinked or {}
     diarization = session.scalar(select(Diarization).where(Diarization.video_id == video.id))
     rows = voices_to_check(session, video)
@@ -925,9 +928,11 @@ def suggest_voices(
         if not is_role(p.name)
     }
     voiced: dict[str, tuple[str, str]] = {}
+    similarity: dict[str, float] = {}
     for r in rows:
         match = voice_match(r.embedding, profiles)
         if match is not None:
+            similarity[r.label] = match[1]
             voiced[r.label] = (
                 match[0],
                 f"Its voice matches {match[0]}'s saved voice profile (similarity {match[1]:.2f}).",
@@ -955,18 +960,139 @@ def suggest_voices(
     people, guesses = suggest_names(
         labels, video.title or "", video.description or "", chapters, model, ev.opening, taken
     )
-    out: dict[str, tuple[str, str]] = {}
+    out: dict[str, Suggestion] = {}
     for r in rows:
         if r.label in voiced:
-            out[r.label] = voiced[r.label]
+            name, reason = voiced[r.label]
+            out[r.label] = Suggestion(name, reason, similarity[r.label], "voice", strong=True)
         elif r.label in unlinked:
-            out[r.label] = (
+            out[r.label] = Suggestion(
                 unlinked[r.label],
                 "Named in the video's details, but nothing said in it ties the name to this voice.",
+                0.0,
+                "llm",
+                strong=False,
             )
         elif r.label in guesses:
-            out[r.label] = guesses[r.label]
-        r.suggested_name, r.suggestion_reason = out.get(r.label, (None, None))
+            g = guesses[r.label]
+            strong = g.in_metadata and g.confidence >= get_settings().auto_probable_confidence
+            out[r.label] = Suggestion(g.name, g.reason, g.confidence, "llm", strong=strong)
+        s = out.get(r.label)
+        r.suggested_name = s.name if s else None
+        r.suggestion_reason = s.reason if s else None
+        r.suggestion_confidence = s.confidence if s else None
     video.people_mentioned = people
     session.flush()
+    promoted = _apply_strong(session, rows, out)
+    if promoted:
+        session.commit()
+        retag_video(session, video, merge_gap)
     return out
+
+
+@dataclass(frozen=True, slots=True)
+class Suggestion:
+    """Who a voice probably is, why, how sure (0-1), by what (voice / llm), and whether it is
+    strong enough to be applied as `probable` (auto_probable_confidence)."""
+
+    name: str
+    reason: str
+    confidence: float
+    method: str
+    strong: bool
+
+
+def _apply_strong(
+    session: Session, rows: Sequence[VideoSpeaker], out: dict[str, Suggestion]
+) -> list[str]:
+    """Write the strong suggestions as `probable` names (method voice / llm, their confidence).
+    Probable names never feed voice profiles, so a wrong one can't spread; the admin confirms
+    (verified) or rejects (back to unknown) them in the review."""
+    promoted = []
+    for r in rows:
+        s = out.get(r.label)
+        if s is None or not s.strong or r.attribution != "unknown":
+            continue
+        person = session.scalar(select(Person).where(Person.name == s.name))
+        if person is None:
+            person = Person(name=s.name)
+            session.add(person)
+            session.flush()
+        r.person_id, r.attribution, r.method, r.confidence = (
+            person.id,
+            "probable",
+            s.method,
+            round(s.confidence, 3),
+        )
+        promoted.append(r.label)
+    session.flush()
+    return promoted
+
+
+def unname_voice(
+    session: Session, youtube_video_id: str, label: str, merge_gap: float = MERGE_GAP_SECONDS
+) -> VideoSpeaker:
+    """The admin says a name on this voice is wrong: back to `unknown` (the suggestion stays, so
+    the check can offer it, minus its being applied). A verified person's voice profile is
+    rebuilt without this voice. Re-tags the video."""
+    video = session.scalar(select(Video).where(Video.youtube_video_id == youtube_video_id))
+    if video is None:
+        raise NamingError(f"video {youtube_video_id!r} is not in the database")
+    row = session.scalar(
+        select(VideoSpeaker).where(VideoSpeaker.video_id == video.id, VideoSpeaker.label == label)
+    )
+    if row is None:
+        raise NamingError(f"no such label in {youtube_video_id}: {label}")
+    person, was_verified = row.person, row.attribution == "verified"
+    if person is not None and row.suggested_name == person.name:
+        row.suggestion_confidence = None  # rejected: keep it as a choice, not as a strong guess
+    row.person_id, row.attribution, row.method, row.confidence = None, "unknown", None, None
+    session.flush()
+    if person is not None and was_verified:
+        session.expire_all()
+        update_voice_profile(session, person)
+    session.commit()
+    retag_video(session, video, merge_gap)
+    return row
+
+
+def spread_voice_profiles(
+    session: Session, names: Sequence[str], skip_video: int | None = None
+) -> list[str]:
+    """Verify once, named everywhere: after these people's voice profiles changed, name the
+    unknown voices in other videos that clearly match them (N1, `probable`, method voice).
+    Only videos with a matching voice are touched. Returns their YouTube ids."""
+    profiles = {
+        p.name: np.asarray(p.voice_embedding, dtype=float)
+        for p in session.scalars(select(Person).where(Person.voice_embedding.is_not(None)))
+        if not is_role(p.name)
+    }
+    wanted = {n for n in names if n in profiles}
+    if not wanted:
+        return []
+    candidates = session.scalars(
+        select(VideoSpeaker).where(
+            VideoSpeaker.attribution == "unknown", VideoSpeaker.embedding.is_not(None)
+        )
+    ).all()
+    videos = sorted(
+        {
+            r.video_id
+            for r in candidates
+            if r.video_id != skip_video
+            and (m := voice_match(r.embedding, profiles)) is not None
+            and m[0] in wanted
+        }
+    )
+    if not videos:
+        return []
+    auto_name_videos(session, video_ids=videos, model=None, apply=True)
+    return [session.get(Video, v).youtube_video_id for v in videos]
+
+
+def retag_video(session: Session, video: Video, merge_gap: float = MERGE_GAP_SECONDS) -> None:
+    """After names change: chunk speakers, exchanges, turns_v2 chunks and roles again."""
+    assign_chunk_speakers(session, video_ids=[video.id], merge_gap=merge_gap)
+    build_exchanges(session, video_ids=[video.id], merge_gap=merge_gap)
+    refresh_turns_chunks(session, video.id)
+    assign_video_roles(session, video_ids=[video.id], merge_gap=merge_gap)
