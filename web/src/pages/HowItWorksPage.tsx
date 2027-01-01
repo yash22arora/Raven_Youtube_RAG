@@ -41,7 +41,7 @@ const STAGES: Stage[] = [
   {
     id: 'names',
     title: 'Name the voices',
-    body: 'Names come from the title, the description and what people say to each other. When Raven can’t tell, the voice stays “unknown”. It never guesses.',
+    body: 'Names come from the title, the description, what people say to each other and voices Raven has heard before. When it can’t tell, the voice stays “unknown”. A name it is fairly sure of shows as “probable” until a person confirms it.',
   },
   {
     id: 'chunks',
@@ -158,11 +158,28 @@ function AskFlow() {
   const grow = reduce ? { duration: 0 } : { duration: 0.35, ease: 'easeOut' as const }
   return (
     <div className="grid gap-x-8 gap-y-5 sm:grid-cols-[10rem_minmax(0,1fr)]">
-      <ol className="relative" aria-label="Steps of an answer">
-        {/* Solid down to the chosen step, dotted from there to the last one. */}
+      <ol className="relative flex sm:block" aria-label="Steps of an answer">
+        {/* Phone: the steps lie in a row. Solid up to the chosen step, dotted on to the last. */}
         <motion.span
           aria-hidden
-          className="bg-primary absolute left-[1.1rem] w-0.5 -translate-x-1/2"
+          className="bg-primary absolute h-0.5 -translate-y-1/2 sm:hidden"
+          style={{ left: '10%', top: '2.875rem' }}
+          initial={false}
+          animate={{ width: `${20 * at}%` }}
+          transition={grow}
+        />
+        <motion.span
+          aria-hidden
+          className="border-muted-foreground/50 absolute h-0 -translate-y-1/2 border-t-2 border-dotted sm:hidden"
+          style={{ top: '2.875rem' }}
+          initial={false}
+          animate={{ left: `${10 + 20 * at}%`, width: `${20 * (last - at)}%` }}
+          transition={grow}
+        />
+        {/* Wider screens: solid down to the chosen step, dotted from there to the last one. */}
+        <motion.span
+          aria-hidden
+          className="bg-primary absolute left-[1.1rem] hidden w-0.5 -translate-x-1/2 sm:block"
           style={{ top: `calc(${ROW} / 2)` }}
           initial={false}
           animate={{ height: `calc(${ROW} * ${at})` }}
@@ -170,7 +187,7 @@ function AskFlow() {
         />
         <motion.span
           aria-hidden
-          className="border-muted-foreground/50 absolute left-[1.1rem] w-0 -translate-x-1/2 border-l-2 border-dotted"
+          className="border-muted-foreground/50 absolute left-[1.1rem] hidden w-0 -translate-x-1/2 border-l-2 border-dotted sm:block"
           initial={false}
           animate={{
             top: `calc(${ROW} * ${at} + ${ROW} / 2)`,
@@ -179,14 +196,17 @@ function AskFlow() {
           transition={grow}
         />
         {ASK_STEPS.map(([name], i) => (
-          <li key={name} className="relative z-10" style={{ height: ROW }}>
+          <li key={name} className="relative z-10 flex-1 sm:h-11 sm:flex-none">
             <button
               type="button"
               aria-pressed={i === at}
               onClick={() => setAt(i)}
-              className="focus-visible:ring-ring group flex h-full w-full items-center gap-3 rounded-full text-left focus-visible:ring-[3px] focus-visible:outline-none"
+              className="focus-visible:ring-ring group flex h-full w-full flex-col-reverse items-center gap-2 rounded-xl text-left focus-visible:ring-[3px] focus-visible:outline-none sm:flex-row sm:gap-3 sm:rounded-full"
             >
-              <span aria-hidden className="flex w-9 shrink-0 items-center justify-center">
+              <span
+                aria-hidden
+                className="flex h-9 w-9 shrink-0 items-center justify-center sm:h-auto"
+              >
                 {i === at ? (
                   <span className="bg-primary text-primary-foreground flex size-9 items-center justify-center rounded-full text-sm font-medium tabular-nums">
                     {i + 1}
@@ -204,7 +224,7 @@ function AskFlow() {
               </span>
               <span
                 className={cn(
-                  'text-sm transition-colors',
+                  'h-5 text-center text-xs transition-colors sm:h-auto sm:text-left sm:text-sm',
                   i === at ? 'text-foreground font-medium' : 'text-muted-foreground',
                 )}
               >
@@ -222,7 +242,15 @@ function AskFlow() {
           shape={ASK_SHAPES[at]}
           size={4}
           speed={0.4}
-          className="absolute inset-y-0 right-0 -z-10 hidden w-2/5 [mask-image:linear-gradient(to_right,transparent,black)] opacity-40 sm:block"
+          className="absolute inset-y-0 right-0 -z-10 hidden w-3/5 [mask-image:linear-gradient(to_right,transparent,rgb(0_0_0/0.1)_20%,rgb(0_0_0/0.35)_45%,rgb(0_0_0/0.7)_72%,black)] opacity-40 sm:block"
+        />
+        {/* Phone: the dither sits in the bottom-right corner and fades out on its open sides. */}
+        <Dither
+          key={`m${at}`}
+          shape={ASK_SHAPES[at]}
+          size={4}
+          speed={0.4}
+          className="absolute right-0 bottom-0 -z-10 h-3/5 w-4/5 [mask-image:radial-gradient(farthest-side_at_100%_100%,black,rgb(0_0_0/0.75)_20%,rgb(0_0_0/0.45)_42%,rgb(0_0_0/0.2)_65%,rgb(0_0_0/0.06)_85%,transparent)] opacity-40 sm:hidden"
         />
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
@@ -353,7 +381,7 @@ export function HowItWorksPage() {
           </h2>
           <p className="text-muted-foreground max-w-xl text-pretty">
             Adding a video from the page won’t run anything on the server. It queues a job, and the
-            home machine picks it up when it’s awake. This part is being built.
+            home machine picks it up when it’s awake.
           </p>
         </div>
         <ol className="grid gap-4 sm:grid-cols-3">
@@ -364,7 +392,7 @@ export function HowItWorksPage() {
             ],
             [
               'The laptop asks',
-              'It checks the queue every few minutes, backing off when idle. It only ever calls out; nothing on it is reachable from the internet.',
+              'It checks the queue every 15 seconds while busy and every 2 minutes when idle. It only ever calls out; nothing on it is reachable from the internet.',
             ],
             [
               'The video goes live',

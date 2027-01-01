@@ -44,8 +44,9 @@ export function Layout() {
       <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
         <Outlet />
       </main>
-      <footer className="text-muted-foreground border-t py-6 text-center text-xs">
-        Answers are drawn from transcribed episodes and cite the exact moment.
+      <footer className="text-muted-foreground space-y-1 border-t px-4 py-6 text-center text-xs">
+        <p>Answers are drawn from transcribed episodes and cite the exact moment.</p>
+        <p>Raven works with English conversations for now. Hinglish and Hindi are next.</p>
       </footer>
     </div>
   )
