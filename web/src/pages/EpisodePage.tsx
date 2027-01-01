@@ -1,14 +1,18 @@
 import { ArrowLeft } from 'lucide-react'
-import { useEffect } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { formatDate, formatDuration, formatTimestamp } from '@/api/format'
 import { ApiError } from '@/api/client'
 import { AskBox } from '@/components/AskBox'
+import { BriefSection } from '@/components/BriefSection'
 import { AttributionBadge } from '@/components/AttributionBadge'
 import { ErrorState } from '@/components/ErrorState'
 import { PersonAvatar } from '@/components/PersonAvatar'
+import { SpeakerCheckFlow } from '@/components/SpeakerCheckFlow'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { YouTubePlayer } from '@/components/YouTubePlayer'
+import { useIsAdmin } from '@/hooks/useAdmin'
 import { useVideo } from '@/hooks/useVideos'
 import { PlayerProvider, usePlayer } from '@/lib/player'
 
@@ -25,6 +29,10 @@ function EpisodeView() {
   const navigate = useNavigate()
   const { data: v, isLoading, error, refetch } = useVideo(videoId)
   const { target, show, seek } = usePlayer()
+  const admin = useIsAdmin()
+  const [params] = useSearchParams()
+  // A link from the job page (?check) opens the speaker check straight away.
+  const [checking, setChecking] = useState(() => params.has('check'))
 
   useEffect(() => {
     if (videoId) show(videoId, 0)
@@ -79,6 +87,15 @@ function EpisodeView() {
               {v.channel} {'·'} {formatDate(v.published_at)} {'·'} {formatDuration(v.duration)}
             </p>
           </div>
+          {v.brief && (
+            <BriefSection
+              brief={v.brief}
+              onCite={(c) => seek(c.video_id, c.start)}
+              onAsk={(q) =>
+                navigate(`/ask?q=${encodeURIComponent(q)}&v=${encodeURIComponent(v.video_id)}`)
+              }
+            />
+          )}
           <section aria-labelledby="ask-ep" className="space-y-3">
             <h2
               id="ask-ep"
@@ -123,6 +140,17 @@ function EpisodeView() {
                 ))}
               </ul>
             )}
+            {admin && (v.unnamed_voices ?? 0) > 0 && (
+              <div className="bg-muted flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5">
+                <p className="text-sm">
+                  {v.unnamed_voices === 1 ? '1 voice needs' : `${v.unnamed_voices} voices need`} a
+                  name
+                </p>
+                <Button size="sm" className="rounded-full" onClick={() => setChecking(true)}>
+                  Who is this?
+                </Button>
+              </div>
+            )}
           </section>
 
           <section aria-labelledby="chapters-h" className="space-y-3">
@@ -155,6 +183,14 @@ function EpisodeView() {
           </section>
         </div>
       </div>
+      {admin && (
+        <SpeakerCheckFlow
+          videoId={v.video_id}
+          videoTitle={v.title}
+          open={checking}
+          onClose={() => setChecking(false)}
+        />
+      )}
     </div>
   )
 }

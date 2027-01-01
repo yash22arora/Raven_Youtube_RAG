@@ -18,5 +18,43 @@
       "attribution": "verified"
     }
   ],
-  "chapters": []
+  "chapters": [],
+  "has_brief": true,
+  "brief": {
+    "headline": "Bhavesh Jain, CEO of CIBIL, talks with Raj Shamani about credit scores and the business opportunities in Indian credit.",
+    "points": [
+      {
+        "text": "Bhavesh Jain said checking your own CIBIL score regularly has no impact on it.",
+        "citations": [
+          {
+            "id": 1,
+            "video_id": "YRCwfsryyLg",
+            "video_title": "How Credit Scores Shape Your Financial Future | Bhavesh Jain | FO606 Raj Shamani",
+            "channel": "Raj Shamani",
+            "start": 929.0,
+            "end": 936.0,
+            "url": "https://www.youtube.com/watch?v=YRCwfsryyLg&t=929s",
+            "timestamp_label": "15:29",
+            "speaker": {
+              "name": "Bhavesh Jain",
+              "attribution": "verified",
+              "role": "guest"
+            },
+            "quote": "checking your own CIBIL score regularly have no impact",
+            "excerpt": "[Bhavesh Jain] ... but checking your own CIBIL score regularly have no impact."
+          }
+        ]
+      }
+    ],
+    "questions": [
+      {
+        "question": "Does checking my own CIBIL score lower it?",
+        "start": 881.0,
+        "end": 936.0,
+        "url": "https://www.youtube.com/watch?v=YRCwfsryyLg&t=881s",
+        "timestamp_label": "14:41"
+      }
+    ],
+    "created_at": "2026-12-31T18:00:00+00:00"
+  }
 }

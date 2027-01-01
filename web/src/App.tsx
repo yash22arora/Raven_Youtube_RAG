@@ -4,10 +4,12 @@ import { Layout } from '@/components/Layout'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ThemeProvider } from '@/lib/theme'
+import { AdminPage } from '@/pages/AdminPage'
 import { AskPage } from '@/pages/AskPage'
 import { EpisodePage } from '@/pages/EpisodePage'
 import { HomePage } from '@/pages/HomePage'
 import { HowItWorksPage } from '@/pages/HowItWorksPage'
+import { JobPage } from '@/pages/JobPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { SpeakerCheckPage } from '@/pages/SpeakerCheckPage'
 
@@ -23,6 +25,8 @@ export default function App() {
                 <Route path="ask" element={<AskPage />} />
                 <Route path="how-it-works" element={<HowItWorksPage />} />
                 <Route path="episodes/:videoId" element={<EpisodePage />} />
+                <Route path="jobs/:jobId" element={<JobPage />} />
+                <Route path="admin" element={<AdminPage />} />
                 {import.meta.env.DEV && (
                   <Route path="dev/speaker-check" element={<SpeakerCheckPage />} />
                 )}

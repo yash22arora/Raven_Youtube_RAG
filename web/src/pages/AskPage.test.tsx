@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { mockConfig } from '@/mocks/handlers'
+import { resetMockLimits } from '@/mocks/limits'
 import { server } from '@/mocks/server'
 import { renderWithProviders } from '@/test/utils'
 import { AskPage } from './AskPage'
@@ -10,7 +11,10 @@ beforeAll(() => {
   mockConfig.stageDelayMs = 0
   server.listen()
 })
-afterEach(() => server.resetHandlers())
+afterEach(() => {
+  server.resetHandlers()
+  resetMockLimits()
+})
 afterAll(() => server.close())
 
 describe('AskPage (mock API)', () => {
@@ -45,5 +49,19 @@ describe('AskPage (mock API)', () => {
     renderWithProviders(<AskPage />, '/ask?q=please%20fail')
     expect(await screen.findByRole('alert')).toHaveTextContent('failed on purpose')
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  it('shows a daily limit as a limit, with when it lifts and no retry button', async () => {
+    renderWithProviders(<AskPage />, '/ask?q=this%20is%20over%20the%20limit')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Daily limit reached')
+    expect(alert).toHaveTextContent('You have used your 10 questions for today.')
+    expect(alert).toHaveTextContent(/You can ask again (today|tomorrow) at/)
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+  })
+
+  it('says Raven is resting when the shared budget is spent', async () => {
+    renderWithProviders(<AskPage />, '/ask?q=raven%20is%20resting')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Raven is resting')
   })
 })

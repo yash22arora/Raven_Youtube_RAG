@@ -71,6 +71,7 @@ export interface VideoSummary {
   duration: number
   thumbnail_url: string
   diarized: boolean
+  has_brief?: boolean
   speakers: VideoSpeaker[]
 }
 
@@ -79,8 +80,68 @@ export interface Chapter {
   title: string
 }
 
+export interface BriefPoint {
+  text: string
+  citations: Citation[]
+}
+
+export interface SuggestedQuestion {
+  question: string
+  start: number
+  end: number
+  url: string
+  timestamp_label: string
+}
+
+export interface EpisodeBrief {
+  headline: string
+  points: BriefPoint[]
+  questions: SuggestedQuestion[]
+  created_at: string
+}
+
 export interface VideoDetail extends VideoSummary {
   chapters: Chapter[]
+  brief?: EpisodeBrief | null
+  /** Voices still unknown that speak enough to ask about (the admin's "Who is this?"). */
+  unnamed_voices?: number
+}
+
+export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'rejected'
+export type StepState = 'pending' | 'running' | 'done' | 'skipped' | 'failed' | 'rejected'
+
+export interface JobStep {
+  name: string
+  label: string
+  state: StepState
+  ms: number | null
+  started_at: string | null
+}
+
+export interface IngestJob {
+  job_id: string
+  youtube_video_id: string
+  title: string | null
+  status: JobStatus
+  stage: string | null
+  stage_progress: number | null
+  message: string | null
+  steps: JobStep[]
+  queue_position: number | null
+  worker_online: boolean
+  worker_last_seen: string | null
+  video_id: string | null
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+}
+
+export interface IngestResponse {
+  outcome: 'queued' | 'existing_job' | 'existing_video' | 'limited'
+  youtube_video_id: string
+  message: string
+  job: IngestJob | null
+  retry_at: string | null
 }
 
 export type StreamStage = 'planning' | 'searching' | 'reading' | 'drafting' | 'validating' | 'done'
@@ -97,3 +158,39 @@ export type StreamEvent =
   | { event: 'citation'; data: Citation }
   | { event: 'done'; data: AskResponse }
   | { event: 'error'; data: { message: string } }
+
+/** Events on GET /ingest/{job_id}/events: the same SSE framing as /ask/stream, other payloads. */
+export type JobEvent = { event: 'job' | 'done'; data: IngestJob }
+
+export interface Limits {
+  enabled: boolean
+  questions_per_day: number
+  questions_left: number
+  new_videos_per_day: number
+  new_videos_left: number
+  /** Raven's shared daily budget is spent: no new questions or videos for everyone. */
+  resting: boolean
+  resets_at: string
+}
+
+/** The speaker check (admin only): voices the pipeline left unknown. */
+export interface VoiceToCheck {
+  label: string
+  seconds: number
+  /** Of all the speech in the video, 0-1. */
+  share: number
+  /** A few seconds of only this voice. */
+  clip: { start: number; end: number } | null
+  suggested_name: string | null
+  reason: string | null
+}
+
+export interface VoicesView {
+  video_id: string
+  title: string
+  /** Everyone the title, description and chapters name. */
+  people: string[]
+  /** Already on a voice of this video. */
+  named: string[]
+  voices: VoiceToCheck[]
+}

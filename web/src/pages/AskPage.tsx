@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -9,7 +9,9 @@ import type { Citation } from '@/api/types'
 import { AbstainedState } from '@/components/AbstainedState'
 import { AnswerBody } from '@/components/AnswerBody'
 import { UsageLine, ValidationNote } from '@/components/AnswerExtras'
+import { formatRetry } from '@/api/format'
 import { AskBox } from '@/components/AskBox'
+import { LimitsNote } from '@/components/LimitsNote'
 import { ErrorState } from '@/components/ErrorState'
 import { SourceCard } from '@/components/SourceCard'
 import { StatusLine } from '@/components/StatusLine'
@@ -32,6 +34,7 @@ export function AskPage() {
 function AskView() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
+  const qc = useQueryClient()
   const reduce = useReducedMotion()
   const question = params.get('q')?.trim() || null
   const videoIds = useMemo(() => params.getAll('v'), [params])
@@ -61,8 +64,13 @@ function AskView() {
   }, [detail, target?.start])
 
   useEffect(() => {
-    if (state.phase === 'error' && state.error) toast.error(shorten(state.error))
-  }, [state.phase, state.error])
+    if (state.phase === 'done' || state.phase === 'error')
+      void qc.invalidateQueries({ queryKey: ['limits'] })
+  }, [state.phase, qc])
+
+  useEffect(() => {
+    if (state.phase === 'error' && state.error && !state.limit) toast.error(shorten(state.error))
+  }, [state.phase, state.error, state.limit])
 
   const select = useCallback(
     (c: Citation) => {
@@ -80,6 +88,7 @@ function AskView() {
       <div className="mx-auto max-w-2xl space-y-6 py-8 text-center">
         <h1 className="font-serif text-3xl">What would you like to know?</h1>
         <AskBox onSubmit={(q) => navigate(`/ask?q=${encodeURIComponent(q)}`)} autoFocus />
+        <LimitsNote />
       </div>
     )
   }
@@ -146,7 +155,15 @@ function AskView() {
       </aside>
 
       <div className="order-3 space-y-6 pt-4 lg:col-start-1">
-        {state.phase === 'error' ? (
+        {state.phase === 'error' && state.limit ? (
+          // Not a failure: asking again now would be refused, so no retry button.
+          <ErrorState
+            title={state.limit.status === 503 ? 'Raven is resting' : 'Daily limit reached'}
+            message={`${shorten(state.error ?? '')}${
+              state.limit.retryAt ? ` You can ask again ${formatRetry(state.limit.retryAt)}.` : ''
+            }`}
+          />
+        ) : state.phase === 'error' ? (
           <ErrorState
             title="Could not get an answer"
             message={shorten(state.error ?? 'Something went wrong.')}
@@ -184,6 +201,9 @@ function AskView() {
               placeholder="Ask another question"
               label="Follow-up question"
             />
+            <div className="mt-2">
+              <LimitsNote />
+            </div>
           </div>
         )}
       </div>

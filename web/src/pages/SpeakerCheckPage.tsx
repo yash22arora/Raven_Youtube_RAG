@@ -1,16 +1,20 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
+import type { VoicesView } from '@/api/types'
+import { SpeakerCheckModal } from '@/components/SpeakerCheckModal'
 import { Button } from '@/components/ui/button'
-import { SpeakerCheckModal, type SpeakerCheckChoice } from '@/components/SpeakerCheckModal'
+import voices from '@/mocks/fixtures/voices.json'
 
-/** Dev-only route: there is no endpoint for saving a speaker check yet. */
+const view = voices as unknown as VoicesView
+
+/** Dev-only preview of the modal with fixture data. The real flow lives on the episode page. */
 export function SpeakerCheckPage() {
   const [open, setOpen] = useState(true)
   return (
     <div className="mx-auto max-w-xl space-y-4 py-10 text-center">
       <h1 className="font-serif text-3xl">Speaker check (dev)</h1>
       <p className="text-muted-foreground text-sm">
-        UI only. Saving does nothing yet: the API has no endpoint for confirming a name.
+        A preview with fixture data. Saving does nothing here.
       </p>
       <Button onClick={() => setOpen(true)} className="rounded-full">
         Open the modal
@@ -18,15 +22,17 @@ export function SpeakerCheckPage() {
       <SpeakerCheckModal
         open={open}
         onOpenChange={setOpen}
-        videoId="YRCwfsryyLg"
-        videoTitle="How Credit Scores Shape Your Financial Future | Bhavesh Jain | FO606 Raj Shamani"
-        clip={{ start: 903, end: 912 }}
-        proposedName="Bhavesh Jain"
-        otherPeople={['Raj Shamani']}
-        onSave={(c: SpeakerCheckChoice) => {
-          toast.info(`Dev only, not saved: ${JSON.stringify(c)}`)
+        videoId={view.video_id}
+        videoTitle={view.title}
+        voice={view.voices[0]}
+        people={view.people}
+        named={view.named}
+        position={{ index: 1, total: view.voices.length }}
+        onSave={(name) => {
+          toast.info(`Dev only, not saved: ${name}`)
           setOpen(false)
         }}
+        onSkip={() => setOpen(false)}
       />
     </div>
   )

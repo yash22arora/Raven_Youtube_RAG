@@ -1,5 +1,5 @@
 import { useEffect, useReducer } from 'react'
-import { askStream } from '@/api/client'
+import { ApiError, askStream } from '@/api/client'
 import type { AskResponse, Citation, StreamEvent, StreamStage } from '@/api/types'
 
 export interface AskState {
@@ -9,6 +9,8 @@ export interface AskState {
   citations: Citation[]
   result: AskResponse | null
   error: string | null
+  /** Set when the server said "not now" (429 / 503): the UI shows it as a limit, not a failure. */
+  limit: { status: number; retryAt: string | null } | null
 }
 
 export const initialAsk: AskState = {
@@ -18,9 +20,11 @@ export const initialAsk: AskState = {
   citations: [],
   result: null,
   error: null,
+  limit: null,
 }
 
-export type AskAction = StreamEvent | { event: 'start' } | { event: 'fail'; message: string }
+export type AskAction =
+  StreamEvent | { event: 'start' } | { event: 'fail'; message: string; limit?: AskState['limit'] }
 
 export function askReducer(state: AskState, a: AskAction): AskState {
   switch (a.event) {
@@ -46,7 +50,9 @@ export function askReducer(state: AskState, a: AskAction): AskState {
     case 'error':
       return { ...state, phase: 'error', error: a.data.message }
     case 'fail':
-      return state.phase === 'streaming' ? { ...state, phase: 'error', error: a.message } : state
+      return state.phase === 'streaming'
+        ? { ...state, phase: 'error', error: a.message, limit: a.limit ?? null }
+        : state
   }
 }
 
@@ -83,6 +89,10 @@ export function useAsk(question: string | null, videoIds: string[], speaker?: st
             dispatch({
               event: 'fail',
               message: e instanceof Error ? e.message : 'Something went wrong.',
+              limit:
+                e instanceof ApiError && e.isLimit
+                  ? { status: e.status, retryAt: e.retryAt }
+                  : undefined,
             })
         })
     return () => {

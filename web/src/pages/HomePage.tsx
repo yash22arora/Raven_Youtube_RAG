@@ -2,9 +2,13 @@ import { Search } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { AddVideoBox } from '@/components/AddVideoBox'
 import { AskBox } from '@/components/AskBox'
 import { EpisodeCard, EpisodeCardSkeleton } from '@/components/EpisodeCard'
 import { ErrorState } from '@/components/ErrorState'
+import { LimitsNote } from '@/components/LimitsNote'
+import { JobCard } from '@/components/JobCard'
+import { useJobs } from '@/hooks/useJobs'
 import { useVideos } from '@/hooks/useVideos'
 import { EXAMPLE_QUESTIONS } from '@/lib/examples'
 import { cn } from '@/lib/utils'
@@ -13,6 +17,8 @@ export function HomePage() {
   const navigate = useNavigate()
   const reduce = useReducedMotion()
   const { data: videos, isLoading, error, refetch } = useVideos()
+  const { data: allJobs } = useJobs()
+  const processing = (allJobs ?? []).filter((j) => j.status === 'queued' || j.status === 'running')
   const [channel, setChannel] = useState<string | null>(null)
   const [search, setSearch] = useState('')
 
@@ -45,6 +51,9 @@ export function HomePage() {
         </p>
         <div className="mt-8 text-left">
           <AskBox onSubmit={ask} />
+          <div className="mt-2 px-1">
+            <LimitsNote />
+          </div>
         </div>
         <ul className="mt-5 flex flex-wrap justify-center gap-2" aria-label="Example questions">
           {EXAMPLE_QUESTIONS.map((q) => (
@@ -111,6 +120,10 @@ export function HomePage() {
         )}
 
         <div className="mt-6">
+          <AddVideoBox />
+        </div>
+
+        <div className="mt-6">
           {error ? (
             <ErrorState
               title="Could not load the library"
@@ -123,7 +136,7 @@ export function HomePage() {
                 <EpisodeCardSkeleton key={i} />
               ))}
             </div>
-          ) : shown.length === 0 ? (
+          ) : shown.length === 0 && processing.length === 0 ? (
             <p className="text-muted-foreground rounded-2xl border border-dashed p-10 text-center text-sm">
               {videos?.length
                 ? 'No episodes match that filter.'
@@ -131,6 +144,13 @@ export function HomePage() {
             </p>
           ) : (
             <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {processing.map((j) => (
+                <li key={j.job_id} className="flex">
+                  <div className="flex w-full flex-col [&>a]:flex-1">
+                    <JobCard job={j} />
+                  </div>
+                </li>
+              ))}
               {shown.map((v) => (
                 <li key={v.video_id} className="flex">
                   <div className="flex w-full flex-col [&>a]:flex-1">
