@@ -149,13 +149,19 @@ _WORD = re.compile(r"[\w'-]+", re.UNICODE)
 
 def _grounded(name: str, evidence: str) -> bool:
     """The name appears as a phrase in the evidence (any case; "Kun Tang" also grounds
-    "Tang Kun"). Word by word isn't enough: a first name from one guest and a surname from
-    another made "Bhakti Goenka" (naming Exp 3)."""
+    "Tang Kun", and a hashtag "#BryanJohnson" grounds "Bryan Johnson"). Word by word isn't
+    enough: a first name from one guest and a surname from another made "Bhakti Goenka"
+    (naming Exp 3)."""
     have = " " + " ".join(w.lower() for w in _WORD.findall(evidence)) + " "
     words = [w.lower() for w in _WORD.findall(name)]
     if not words:
         return False
-    return any(f" {' '.join(o)} " in have for o in (words, words[::-1]))
+    if any(f" {' '.join(o)} " in have for o in (words, words[::-1])):
+        return True
+    # A hashtag or handle runs the words together ("#BryanJohnson", "@bryanjohnson"): that is a
+    # match too. Only after # or @: a plain word isn't ("ravi" doesn't ground "Ra Vi").
+    joined = re.escape("".join(words))
+    return len(words) > 1 and re.search(rf"[#@]{joined}(?![\w'-])", evidence.lower()) is not None
 
 
 def _link_words(name: str) -> set[str]:

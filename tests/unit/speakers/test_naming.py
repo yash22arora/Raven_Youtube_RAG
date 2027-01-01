@@ -194,6 +194,17 @@ def test_a_name_is_grounded_as_a_phrase_not_word_by_word():
     assert _grounded("Tang Kun", "So my name is Kun Tang.")  # either order
 
 
+def test_a_hashtag_grounds_the_name_it_runs_together():
+    from raven.speakers.naming import _grounded
+
+    text = "#BryanJohnson - Founder & CEO of Blueprint"
+    assert _grounded("Bryan Johnson", text)
+    assert not _grounded("Bryan Adams", text)
+    assert _grounded("Bryan Johnson", "Follow him: @bryanjohnson")  # a handle too
+    assert not _grounded("Bryan Johnson", "#BryanJohnsonPodcast")  # a longer tag isn't him
+    assert not _grounded("Ra Vi", "ravi is here")  # a plain word that happens to match isn't
+
+
 def _linked_episode():
     from raven.ingest.types import Segment
     from raven.speakers.turns import Turn
